@@ -143,6 +143,13 @@ class UEBAEngine:
         factors = []
         
         hour, is_off, file_rate, sens_rate, avg_ent, u_exts = x
+
+        # Bảo vệ tránh báo động giả: Một hành vi đơn lẻ, không nhạy cảm, không đột biến
+        # tốc độ và không có entropy cao thì KHÔNG ĐƯỢC coi là bất thường chỉ vì thời điểm ngoài giờ.
+        if sens_rate == 0 and file_rate <= 3 and avg_ent < 6.8 and u_exts <= 2:
+            norm_score = min(norm_score, 35)
+            is_anomalous = False
+
         if is_off:
             factors.append(f"Hoạt động ngoài giờ hành chính ({hour:.1f}h)")
         if file_rate >= 12:

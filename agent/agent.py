@@ -36,6 +36,15 @@ class Agent:
         self.own_dirs = tuple(os.path.normcase(str(Path(p))) for p in
                               (cfg["quarantine_dir"], cfg["db_path"], cfg["log_file"]))
         self.running = False
+        self._stop_event = threading.Event()
+        self.dropped_events = 0
+
+    # ---------- điều khiển vòng đời ----------
+    def stop(self):
+        """Dừng agent an toàn (thread-safe, idempotent)."""
+        log.info("Nhận tín hiệu dừng Agent...")
+        self.running = False
+        self._stop_event.set()
 
     # ---------- nhận sự kiện ----------
     def emit(self, ev):
@@ -43,7 +52,9 @@ class Agent:
         try:
             self.q.put_nowait(ev)
         except queue.Full:
-            pass
+            self.dropped_events += 1
+            if self.dropped_events % 100 == 1:
+                log.warning("Hàng đợi sự kiện đầy! Đã bỏ qua %d sự kiện mới", self.dropped_events)
 
     def _skip(self, ev):
         p = ev.get("dest_path") or ev.get("path")
@@ -107,26 +118,24 @@ class Agent:
             actions.notify("DLP Agent: rủi ro cao", a["title"], self.cfg["notify_desktop"])
 
     def _heartbeat(self):
-        """Ghi nhịp tim ở luồng riêng để không bị vòng lặp chính (quét tiến trình...) làm trễ."""
-        while self.running:
+        """Ghi nhịp tim ở luồng riêng để không bị vòng lặp chính làm trễ."""
+        while self.running and not self._stop_event.is_set():
             try:
                 self.db.set_status("heartbeat", time.time())
                 self.db.set_status("state", "running")
+                self.db.set_status("dropped_events", self.dropped_events)
             except Exception:  # noqa: BLE001
                 log.exception("Lỗi ghi heartbeat")
-            time.sleep(5)
+            self._stop_event.wait(5)
 
     def _process_loop(self, pm):
-        """Quét tiến trình ở luồng riêng: psutil.open_files() có thể mất hàng chục giây
-        trên Windows, không được làm chậm vòng lặp xử lý sự kiện."""
-        while self.running:
+        """Quét tiến trình ở luồng riêng."""
+        while self.running and not self._stop_event.is_set():
             try:
                 pm.poll()
             except Exception:  # noqa: BLE001
                 log.exception("Lỗi quét tiến trình")
-            deadline = time.time() + self.cfg["process_poll_sec"]
-            while self.running and time.time() < deadline:
-                time.sleep(0.5)
+            self._stop_event.wait(self.cfg["process_poll_sec"])
 
     # ---------- vòng lặp chính ----------
     def run(self):
@@ -145,12 +154,15 @@ class Agent:
         for mp in usb.initial():
             fw.add(mp, "usb")
         self.running = True
-        threading.Thread(target=self._heartbeat, daemon=True).start()
-        threading.Thread(target=self._process_loop, args=(pm,), daemon=True).start()
+        self._stop_event.clear()
+        hb_thread = threading.Thread(target=self._heartbeat, daemon=True)
+        pm_thread = threading.Thread(target=self._process_loop, args=(pm,), daemon=True)
+        hb_thread.start()
+        pm_thread.start()
         t_usb = t_act = 0.0
         log.info("Agent đang chạy. LLM: %s", "bật" if self.llm else "tắt")
         try:
-            while self.running:
+            while self.running and not self._stop_event.is_set():
                 try:
                     self.handle(self.q.get(timeout=1))
                 except queue.Empty:
@@ -171,5 +183,10 @@ class Agent:
                     t_act = now
                     actions.run_approved(self.db, self.cfg)
         finally:
-            self.db.set_status("state", "stopped")
+            self.running = False
+            self._stop_event.set()
+            try:
+                self.db.set_status("state", "stopped")
+            except Exception:  # noqa: BLE001
+                pass
             fw.stop()

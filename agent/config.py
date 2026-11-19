@@ -10,6 +10,7 @@ DEFAULTS = {
     "db_path": "data/agent.db",
     "quarantine_dir": "data/quarantine",
     "log_file": "data/agent.log",
+    "ueba_model_path": "data/ueba_model.joblib",
     "max_file_mb": 20,
     "settle_sec": 1.0,
     "process_poll_sec": 10,
@@ -45,7 +46,7 @@ def load_config(path=None):
     if path.exists():
         _deep_update(cfg, json.loads(path.read_text(encoding="utf-8")))
     cfg["watch_dirs"] = [_abs(d) for d in cfg["watch_dirs"]]   # tương đối -> tính từ thư mục dự án
-    for key in ("db_path", "quarantine_dir", "log_file"):
+    for key in ("db_path", "quarantine_dir", "log_file", "ueba_model_path"):
         cfg[key] = _abs(cfg[key])
     cfg["trusted_processes"] = [n.lower() for n in cfg["trusted_processes"]]
     cfg["_path"] = str(path)

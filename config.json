@@ -3,6 +3,7 @@
   "db_path": "data/agent.db",
   "quarantine_dir": "data/quarantine",
   "log_file": "data/agent.log",
+  "ueba_model_path": "data/ueba_model.joblib",
   "max_file_mb": 20,
   "settle_sec": 1.0,
   "process_poll_sec": 10,

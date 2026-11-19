@@ -93,7 +93,8 @@ class RiskEngine:
         # Đánh giá bất thường theo mô hình UEBA (Machine Learning)
         if kind in ("file_created", "file_modified", "file_moved", "usb_write"):
             ueba_score, is_anom, factors = self.ueba.evaluate_event(ev)
-            if is_anom and ueba_score >= th.get("ueba_min", 60) and self._ok("R11", "ueba", ts):
+            has_risk_context = (sens > 0 or len(self.access) >= 5 or entropy >= 7.0 or kind == "usb_write")
+            if is_anom and ueba_score >= th.get("ueba_min", 60) and has_risk_context and self._ok("R11", "ueba", ts):
                 out.append(self._alert(ev, "R11_UEBA_ANOMALY", ueba_score,
                            f"Hành vi bất thường so với thói quen nền (UEBA Score: {ueba_score}/100)",
                            "ask_user", details={"anomaly_score": ueba_score, "factors": factors}))
