@@ -1,0 +1,35 @@
+{
+  "watch_dirs": ["data/sandbox"],
+  "db_path": "data/agent.db",
+  "quarantine_dir": "data/quarantine",
+  "log_file": "data/agent.log",
+  "max_file_mb": 20,
+  "settle_sec": 1.0,
+  "process_poll_sec": 10,
+  "usb_poll_sec": 3,
+  "notify_desktop": true,
+  "ollama": {
+    "enabled": true,
+    "url": "http://localhost:11434",
+    "model": "qwen3.5:4b",
+    "timeout_sec": 90
+  },
+  "thresholds": {
+    "sens_min": 20,
+    "alert_min": 40,
+    "high": 70,
+    "llm_min_score": 40,
+    "llm_max_adjust": 15,
+    "cooldown_sec": 60,
+    "mass_usb_files": 10,
+    "mass_access_files": 15,
+    "mass_delete_files": 20,
+    "ransom_files": 10
+  },
+  "trusted_processes": [
+    "explorer.exe", "onedrive.exe", "msmpeng.exe", "searchindexer.exe",
+    "searchprotocolhost.exe", "chrome.exe", "msedge.exe", "firefox.exe",
+    "code.exe", "winword.exe", "excel.exe", "powerpnt.exe", "dropbox.exe",
+    "googledrivefs.exe"
+  ]
+}

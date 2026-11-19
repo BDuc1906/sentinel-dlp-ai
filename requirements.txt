@@ -1,0 +1,17 @@
+# Lõi agent
+watchdog>=4.0
+psutil>=5.9
+python-docx>=1.1
+openpyxl>=3.1
+
+# Dashboard
+streamlit>=1.35
+
+# Tùy chọn: thông báo desktop (Windows/macOS/Linux)
+plyer>=2.1
+
+# Đọc văn bản trong PDF
+pypdf>=4.0
+
+# UEBA: Phân tích hành vi bất thường (Machine Learning)
+scikit-learn>=1.4.0
