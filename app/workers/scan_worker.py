@@ -1,0 +1,90 @@
+"""ScanWorker: Quét thư mục tìm kiếm dữ liệu nhạy cảm ở luồng nền (QThread) không gây đơ giao diện."""
+import os
+from pathlib import Path
+from typing import List
+
+from PySide6.QtCore import QThread, Signal
+
+from agent.detectors import mask, scan_text, sensitivity
+from agent.file_extractor import read_text
+
+
+class ScanWorker(QThread):
+    progress = Signal(int, int, str)       # current, total, current_path
+    finding = Signal(dict)                 # finding_dict
+    scan_finished = Signal(int, int)       # total_scanned, total_findings
+    error = Signal(str)
+
+    def __init__(self, target_dirs: List[str], max_file_mb: int = 20):
+        super().__init__()
+        self.target_dirs = target_dirs
+        self.max_file_mb = max_file_mb
+        self._is_cancelled = False
+
+    def cancel(self):
+        self._is_cancelled = True
+
+    def run(self):
+        try:
+            # 1. Thu thập danh sách các tệp cần quét
+            files_to_scan = []
+            valid_exts = {
+                ".txt", ".csv", ".json", ".xml", ".log", ".md", ".sql", ".env", ".key", ".pem",
+                ".docx", ".xlsx", ".pdf",
+                ".png", ".jpg", ".jpeg", ".bmp"
+            }
+            max_bytes = self.max_file_mb * 1024 * 1024
+
+            for d in self.target_dirs:
+                p = Path(d)
+                if not p.exists() or not p.is_dir():
+                    continue
+                for root, _, files in os.walk(str(p)):
+                    if self._is_cancelled:
+                        return
+                    for f in files:
+                        ext = os.path.splitext(f)[1].lower()
+                        if ext in valid_exts:
+                            fp = Path(root) / f
+                            try:
+                                if fp.stat().st_size <= max_bytes:
+                                    files_to_scan.append(str(fp))
+                            except Exception:
+                                pass
+
+            total_files = len(files_to_scan)
+            findings_count = 0
+
+            # 2. Quét từng tệp
+            for i, fpath in enumerate(files_to_scan):
+                if self._is_cancelled:
+                    break
+                self.progress.emit(i + 1, total_files, fpath)
+
+                try:
+                    text_content = read_text(fpath, max_mb=self.max_file_mb)
+                    if not text_content:
+                        continue
+
+                    # Phát hiện nhạy cảm trong văn bản
+                    res = scan_text(text_content)
+                    aggregated_pii = res.get("counts", {})
+                    aggregated_samples = res.get("samples", {})
+                    sens = res.get("sensitivity", 0)
+
+                    if sens > 0:
+                        findings_count += 1
+                        self.finding.emit({
+                            "path": fpath,
+                            "filename": Path(fpath).name,
+                            "ext": Path(fpath).suffix.lower(),
+                            "sensitivity": sens,
+                            "pii": aggregated_pii,
+                            "samples": aggregated_samples,
+                        })
+                except Exception:
+                    continue
+
+            self.scan_finished.emit(total_files, findings_count)
+        except Exception as e:
+            self.error.emit(str(e))

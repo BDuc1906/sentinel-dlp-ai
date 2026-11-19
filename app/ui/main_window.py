@@ -1,0 +1,162 @@
+"""MainWindow: Cửa sổ trung tâm kết nối Sidebar, TitleBar và 9 phân hệ chức năng."""
+from pathlib import Path
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QMainWindow,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.controllers.agent_controller import AgentController
+from app.services.database_service import DatabaseService
+from app.services.settings_service import SettingsService
+from app.theme.palette import BG_MAIN
+from app.ui.pages.assistant_page import AssistantPage
+from app.ui.pages.dashboard_page import DashboardPage
+from app.ui.pages.data_protection_page import DataProtectionPage
+from app.ui.pages.incident_center_page import IncidentCenterPage
+from app.ui.pages.quarantine_page import QuarantinePage
+from app.ui.pages.reports_page import ReportsPage
+from app.ui.pages.risk_detection_page import RiskDetectionPage
+from app.ui.pages.settings_page import SettingsPage
+from app.ui.pages.system_monitor_page import SystemMonitorPage
+from app.ui.sidebar import Sidebar
+from app.ui.title_bar import TitleBar
+
+
+class MainWindow(QMainWindow):
+    PAGE_TITLES = [
+        "Tổng quan hệ thống",
+        "Bảo vệ dữ liệu & Quét nhạy cảm",
+        "Giám sát hệ thống & Nhật ký sự kiện",
+        "Phát hiện rủi ro & Ma trận luật",
+        "Trợ lý an ninh AI cục bộ (Qwen)",
+        "Trung tâm xử lý sự cố (Human-in-the-Loop)",
+        "Vùng cách ly an toàn (Quarantine Vault)",
+        "Báo cáo kiểm toán & Đánh giá an ninh",
+        "Cài đặt & Thông số vận hành",
+    ]
+
+    def __init__(self, cfg_path: str = "config.json"):
+        super().__init__()
+        self.setWindowTitle("Sentinel DLP AI - Enterprise Data Defense v2.0")
+        self.resize(1280, 800)
+        self.setMinimumSize(1024, 680)
+
+        # Khởi tạo các services
+        self.settings_service = SettingsService(cfg_path)
+        cfg = self.settings_service.get_config()
+        self.db_service = DatabaseService(cfg["db_path"], cfg["quarantine_dir"])
+        self.agent_controller = AgentController(project_root=".")
+
+        # Widget chính
+        central = QWidget()
+        central.setObjectName("CentralWidget")
+        self.setCentralWidget(central)
+
+        root_layout = QHBoxLayout(central)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        # 1. Sidebar bên trái
+        self.sidebar = Sidebar()
+        self.sidebar.page_changed.connect(self._switch_page)
+        root_layout.addWidget(self.sidebar)
+
+        # 2. Vùng làm việc bên phải (TitleBar + Stacked Pages)
+        content_box = QWidget()
+        content_layout = QVBoxLayout(content_box)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(0)
+
+        self.title_bar = TitleBar()
+        self.title_bar.toggle_agent_requested.connect(self._toggle_agent)
+        self.title_bar.refresh_requested.connect(self._manual_refresh)
+        content_layout.addWidget(self.title_bar)
+
+        self.stack = QStackedWidget()
+        content_layout.addWidget(self.stack)
+
+        root_layout.addWidget(content_box)
+
+        # 3. Tạo 9 trang chức năng
+        self.page_dashboard = DashboardPage(self.db_service)
+        self.page_data_prot = DataProtectionPage(self.settings_service)
+        self.page_sys_mon = SystemMonitorPage(self.db_service)
+        self.page_risk = RiskDetectionPage(self.db_service)
+        self.page_assistant = AssistantPage(self.db_service)
+        self.page_incident = IncidentCenterPage(self.db_service)
+        self.page_quarantine = QuarantinePage(self.db_service)
+        self.page_reports = ReportsPage(self.db_service)
+        self.page_settings = SettingsPage(self.settings_service)
+
+        self.stack.addWidget(self.page_dashboard)
+        self.stack.addWidget(self.page_data_prot)
+        self.stack.addWidget(self.page_sys_mon)
+        self.stack.addWidget(self.page_risk)
+        self.stack.addWidget(self.page_assistant)
+        self.stack.addWidget(self.page_incident)
+        self.stack.addWidget(self.page_quarantine)
+        self.stack.addWidget(self.page_reports)
+        self.stack.addWidget(self.page_settings)
+
+        # 4. Timer làm mới định kỳ (mỗi 3 giây)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._poll_status)
+        self.timer.start(3000)
+
+        self._poll_status()
+
+    def _switch_page(self, index: int):
+        self.stack.setCurrentIndex(index)
+        if 0 <= index < len(self.PAGE_TITLES):
+            self.title_bar.set_title(self.PAGE_TITLES[index])
+        
+        # Làm mới dữ liệu trang khi người dùng chuyển tab
+        current_widget = self.stack.currentWidget()
+        if hasattr(current_widget, "refresh_data"):
+            current_widget.refresh_data()
+        elif hasattr(current_widget, "refresh_events"):
+            current_widget.refresh_events()
+        elif hasattr(current_widget, "refresh_all"):
+            current_widget.refresh_all()
+        elif hasattr(current_widget, "refresh_vault"):
+            current_widget.refresh_vault()
+        elif hasattr(current_widget, "refresh_report"):
+            current_widget.refresh_report()
+
+    def _toggle_agent(self):
+        st = self.db_service.get_agent_status()
+        if st.get("is_alive") or self.agent_controller.is_agent_running():
+            self.agent_controller.stop_agent()
+        else:
+            self.agent_controller.start_agent()
+        self._poll_status()
+
+    def _manual_refresh(self):
+        self._poll_status()
+        self._switch_page(self.stack.currentIndex())
+
+    def _poll_status(self):
+        # 1. Kiểm tra trạng thái Agent
+        st = self.db_service.get_agent_status()
+        is_alive = st.get("is_alive", False) or self.agent_controller.is_agent_running()
+        self.title_bar.update_agent_status(is_alive, st.get("state", "stopped"))
+
+        # 2. Kiểm tra Ollama
+        cfg = self.settings_service.get_config()
+        ollama_st = self.agent_controller.check_ollama_status(cfg.get("ollama_url", "http://localhost:11434"))
+        self.title_bar.update_ollama_status(ollama_st.get("available", False), cfg.get("ollama_model", "qwen3.5:4b"))
+
+        # 3. Nếu đang ở Dashboard thì refresh KPI
+        if self.stack.currentIndex() == 0:
+            self.page_dashboard.refresh_data()
+        elif self.stack.currentIndex() == 5:
+            self.page_incident.refresh_pending()
+
+    def closeEvent(self, event):
+        """Dọn dẹp tài nguyên khi tắt ứng dụng."""
+        self.timer.stop()
+        event.accept()
