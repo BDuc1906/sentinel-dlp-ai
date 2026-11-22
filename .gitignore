@@ -4,3 +4,7 @@ data/*.db*
 data/*.log*
 data/quarantine/
 data/sandbox/
+build/
+dist/
+*.bak
+
