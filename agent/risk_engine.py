@@ -6,7 +6,7 @@ from collections import deque
 from .file_extractor import ARCHIVE_EXT, SCAN_EXT
 from .ueba import UEBAEngine
 
-DISGUISE_EXT = {".tmp", ".dat", ".bin", ".bak", ".old", ".dll", ".sys", ".jpg", ".png"}
+DISGUISE_EXT = {".tmp", ".dat", ".bin", ".bak", ".old", ".dll", ".sys", ".jpg", ".png", ".enc", ".locked"}
 
 
 def severity(score, th):
@@ -16,7 +16,12 @@ def severity(score, th):
 
 
 def _ext(p):
-    return os.path.splitext(p or "")[1].lower()
+    if not p:
+        return ""
+    e = os.path.splitext(p)[1].lower()
+    if not e and os.path.basename(p).startswith("."):
+        return os.path.basename(p).lower()
+    return e
 
 
 def _norm(p):
@@ -78,7 +83,7 @@ class RiskEngine:
         covered_by_r04 = bool(path) and _ext(path) in ARCHIVE_EXT and (
             kind == "file_created" or _norm(path) in self.r04_paths)
         if kind in ("file_created", "file_modified") and sens > 0 and not covered_by_r04:
-            s = 10 + 0.3 * sens
+            s = 10 + 0.35 * sens
             if s >= th["alert_min"] and self._ok("R01", path, ts):
                 out.append(self._alert(ev, "R01_SENSITIVE_FILE", s,
                            "Tệp chứa nhiều dữ liệu cá nhân nhạy cảm", "notify"))

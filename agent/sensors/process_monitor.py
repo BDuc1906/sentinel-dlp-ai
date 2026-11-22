@@ -18,7 +18,7 @@ def _external(ip):
 class ProcessMonitor:
     def __init__(self, cfg, emit):
         self.cfg, self.emit = cfg, emit
-        self.watch = tuple(os.path.normcase(d) for d in cfg["watch_dirs"])
+        self.watch = tuple(os.path.normcase(d.rstrip("\\/") + os.sep) for d in cfg["watch_dirs"])
         self.trusted = set(cfg["trusted_processes"])
         self.seen = {}   # pid -> set(file đã báo)
 
