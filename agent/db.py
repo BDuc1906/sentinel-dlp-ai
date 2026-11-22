@@ -78,6 +78,12 @@ class Database:
     def set_alert_status(self, alert_id, status):
         self._exec("UPDATE alerts SET status=? WHERE id=?", (status, alert_id))
 
+    def update_alert_llm(self, alert_id, score, severity, explanation, suggested_action):
+        self._exec(
+            "UPDATE alerts SET score=?, severity=?, explanation=?, llm_used=1, suggested_action=? WHERE id=?",
+            (score, severity, explanation, suggested_action, alert_id),
+        )
+
     def set_status(self, key, value):
         self._exec("INSERT INTO status(key,value) VALUES(?,?) "
                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))

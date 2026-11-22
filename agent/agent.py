@@ -30,6 +30,7 @@ class Agent:
         self.engine = RiskEngine(cfg)
         self.llm = LLMAnalyzer(cfg) if (use_llm and cfg["ollama"]["enabled"]) else None
         self.q = queue.Queue(maxsize=20000)
+        self._llm_queue = queue.Queue(maxsize=200)
         self.last_seen = {}
         # Bỏ qua dữ liệu của chính agent: thư mục cách ly + tệp DB/log (kể cả -wal, .1...).
         # Không bỏ cả thư mục data/ vì có thể người dùng đặt vùng theo dõi trong đó.
@@ -91,16 +92,7 @@ class Agent:
     def handle_alert(self, a):
         if a["score"] < self.th["alert_min"]:
             return
-        explanation, llm_used = template_explanation(a), False
-        if self.llm and a["score"] >= self.th["llm_min_score"]:
-            res = self.llm.analyze(a)
-            if res:
-                a["score"] = max(0, min(100, a["score"] + res["risk_adjust"]))
-                explanation, llm_used = res["explanation"] or explanation, True
-                a["suggested_action"] = res["recommended_action"]
-        if a["score"] < self.th["alert_min"]:
-            log.info("LLM hạ điểm %s xuống dưới ngưỡng, bỏ qua", a["rule"])
-            return
+        explanation = template_explanation(a)
         act = a.get("suggested_action", "notify")
         if act == "quarantine" and not a.get("path"):
             act = "ask_user"
@@ -108,7 +100,7 @@ class Agent:
             act = "ask_user"
         a["suggested_action"] = act
         sev = severity(a["score"], self.th)
-        alert_id = self.db.add_alert(a, sev, explanation, llm_used)
+        alert_id = self.db.add_alert(a, sev, explanation, 0)
         if act == "quarantine":
             self.db.add_action(alert_id, "quarantine", a["path"])
         elif act == "block_process":
@@ -116,6 +108,43 @@ class Agent:
         log.warning("[%s] #%s %s (%s)", sev.upper(), alert_id, a["title"], a["score"])
         if sev == "high":
             actions.notify("DLP Agent: rủi ro cao", a["title"], self.cfg["notify_desktop"])
+
+        # Đẩy sang luồng xử lý LLM bất đồng bộ (Zero event loop blocking)
+        if self.llm and a["score"] >= self.th["llm_min_score"]:
+            try:
+                self._llm_queue.put_nowait((alert_id, dict(a), explanation))
+            except queue.Full:
+                log.warning("Hàng đợi suy luận LLM đầy, bỏ qua làm giàu AI cho alert #%s", alert_id)
+
+    def _llm_worker_loop(self):
+        """Worker ngầm xử lý phân tích LLM độc lập mà không chặn vòng lặp chính của Agent."""
+        while self.running and not self._stop_event.is_set():
+            try:
+                item = self._llm_queue.get(timeout=1.0)
+            except queue.Empty:
+                continue
+
+            alert_id, a, orig_explanation = item
+            try:
+                res = self.llm.analyze(a)
+                if not res:
+                    continue
+                # NGUYÊN TẮC BẢO MẬT: LLM chỉ tinh chỉnh ngữ cảnh, không được phép xóa bỏ
+                # hay hạ điểm một cảnh báo mà Rule Engine đã xác định xuống dưới ngưỡng (alert_min).
+                new_score = max(self.th["alert_min"], min(100, a["score"] + res.get("risk_adjust", 0)))
+                new_sev = severity(new_score, self.th)
+                new_explanation = res.get("explanation") or orig_explanation
+                new_act = res.get("recommended_action") or a.get("suggested_action", "notify")
+
+                self.db.update_alert_llm(alert_id, new_score, new_sev, new_explanation, new_act)
+                log.info("LLM [Enrichment #%s] hoàn tất: Score=%d, Action=%s", alert_id, new_score, new_act)
+
+                if new_act in ("quarantine", "block_process"):
+                    target = a.get("path") if new_act == "quarantine" else a.get("pid")
+                    if target:
+                        self.db.add_action(alert_id, new_act, str(target))
+            except Exception:  # noqa: BLE001
+                log.exception("Lỗi khi worker LLM phân tích alert #%s", alert_id)
 
     def _heartbeat(self):
         """Ghi nhịp tim ở luồng riêng để không bị vòng lặp chính làm trễ."""
@@ -157,8 +186,10 @@ class Agent:
         self._stop_event.clear()
         hb_thread = threading.Thread(target=self._heartbeat, daemon=True)
         pm_thread = threading.Thread(target=self._process_loop, args=(pm,), daemon=True)
+        llm_thread = threading.Thread(target=self._llm_worker_loop, daemon=True)
         hb_thread.start()
         pm_thread.start()
+        llm_thread.start()
         t_usb = t_act = 0.0
         log.info("Agent đang chạy. LLM: %s", "bật" if self.llm else "tắt")
         try:

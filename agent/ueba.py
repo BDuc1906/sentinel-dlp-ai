@@ -100,6 +100,48 @@ class UEBAEngine:
             except Exception:
                 pass
 
+    def fit_from_events(self, events: list):
+        """Huấn luyện mô hình Isolation Forest từ dữ liệu sự kiện người dùng thực tế (Local Baseline)."""
+        if len(events) < 50:
+            return False, f"Cần tối thiểu 50 sự kiện thực tế (hiện có {len(events)}) để xây dựng baseline cá nhân hóa"
+
+        sorted_events = sorted(events, key=lambda e: e.get("ts", 0))
+        temp_window = deque()
+        X = []
+        for ev in sorted_events:
+            ts = ev.get("ts", 0)
+            while temp_window and ts - temp_window[0][0] > self.window_sec:
+                temp_window.popleft()
+            ext = os.path.splitext(ev.get("path") or "")[1].lower()
+            sens = ev.get("sensitivity", 0)
+            ent = ev.get("entropy", 4.0)
+            temp_window.append((ts, ev.get("path"), ext, sens, ent))
+
+            file_rate = len(temp_window)
+            sens_rate = sum(1 for e in temp_window if e[3] > 0)
+            avg_ent = sum(e[4] for e in temp_window) / file_rate if file_rate else 4.0
+            unique_exts = len({e[2] for e in temp_window if e[2]})
+
+            dt = datetime.datetime.fromtimestamp(ts)
+            hour = dt.hour + dt.minute / 60.0
+            is_weekend = 1 if dt.weekday() >= 5 else 0
+            is_off_hours = 1 if (dt.hour < 7 or dt.hour >= 19 or is_weekend) else 0
+
+            X.append([hour, is_off_hours, file_rate, sens_rate, avg_ent, unique_exts])
+
+        X_train = np.array(X, dtype=float)
+        self.model = IsolationForest(
+            n_estimators=100,
+            contamination=0.03,
+            random_state=2026,
+            n_jobs=-1
+        )
+        self.model.fit(X_train)
+        if self.model_path:
+            self.model_path.parent.mkdir(parents=True, exist_ok=True)
+            joblib.dump(self.model, self.model_path)
+        return True, f"Đã huấn luyện baseline cá nhân thành công từ {len(X)} sự kiện thực tế"
+
     def _extract_features(self, ts, cur_ev):
         """Trích xuất vector đặc trưng tại thời điểm ts."""
         dt = datetime.datetime.fromtimestamp(ts)

@@ -27,6 +27,7 @@ from app.ui.pages.system_monitor_page import SystemMonitorPage
 from app.ui.sidebar import Sidebar
 from app.ui.title_bar import TitleBar
 from app.ui.tray_manager import TrayManager
+from app.workers.ollama_worker import OllamaCheckWorker
 
 
 class MainWindow(QMainWindow):
@@ -84,29 +85,30 @@ class MainWindow(QMainWindow):
 
         root_layout.addWidget(content_box)
 
-        # 3. Tạo 9 trang chức năng
-        self.page_dashboard = DashboardPage(self.db_service)
-        self.page_data_prot = DataProtectionPage(self.settings_service)
-        self.page_sys_mon = SystemMonitorPage(self.db_service)
-        self.page_risk = RiskDetectionPage(self.db_service)
-        self.page_assistant = AssistantPage(self.db_service)
-        self.page_incident = IncidentCenterPage(self.db_service)
-        self.page_quarantine = QuarantinePage(self.db_service)
-        self.page_reports = ReportsPage(self.db_service)
-        self.page_settings = SettingsPage(self.settings_service)
+        # 3. Quản lý 9 trang chức năng theo cơ chế Lazy Loading (Tối ưu Startup Latency)
+        self._pages = [None] * 9
+        self._page_factories = [
+            lambda: DashboardPage(self.db_service, self.settings_service, self.agent_controller),
+            lambda: DataProtectionPage(self.settings_service),
+            lambda: SystemMonitorPage(self.db_service),
+            lambda: RiskDetectionPage(self.db_service),
+            lambda: AssistantPage(self.db_service),
+            lambda: IncidentCenterPage(self.db_service),
+            lambda: QuarantinePage(self.db_service),
+            lambda: ReportsPage(self.db_service),
+            lambda: SettingsPage(self.settings_service),
+        ]
 
-        self.stack.addWidget(self.page_dashboard)
-        self.stack.addWidget(self.page_data_prot)
-        self.stack.addWidget(self.page_sys_mon)
-        self.stack.addWidget(self.page_risk)
-        self.stack.addWidget(self.page_assistant)
-        self.stack.addWidget(self.page_incident)
-        self.stack.addWidget(self.page_quarantine)
-        self.stack.addWidget(self.page_reports)
-        self.stack.addWidget(self.page_settings)
+        # Khởi tạo trước trang 0 (Dashboard), các trang 1-8 đặt widget giữ chỗ
+        self._pages[0] = self._page_factories[0]()
+        self.stack.addWidget(self._pages[0])
+        for _ in range(1, 9):
+            placeholder = QWidget()
+            self.stack.addWidget(placeholder)
 
         # 4. System Tray & Notification Service
         self._force_quit = False
+        self._ollama_worker = None
         self.tray_manager = TrayManager(self)
         self.notification_service = NotificationService(self.tray_manager.tray)
         self.tray_manager.show_window_requested.connect(self._restore_from_tray)
@@ -114,13 +116,64 @@ class MainWindow(QMainWindow):
         self.tray_manager.scan_requested.connect(lambda: self._switch_page(1))
         self.tray_manager.quit_requested.connect(self._quit_application)
 
-        # 5. Timer làm mới định kỳ (mỗi 3 giây)
+        # 5. Timer làm mới trạng thái (Chu kỳ 4 giây, không nghẽn UI)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._poll_status)
-        self.timer.start(3000)
+        self.timer.start(4000)
 
         self._poll_status()
 
+    # ---------- Lazy Loading Properties ----------
+    def _get_or_create_page(self, index: int) -> QWidget:
+        if 0 <= index < len(self._pages):
+            if self._pages[index] is None:
+                widget = self._page_factories[index]()
+                self._pages[index] = widget
+                # Thay thế placeholder trong stack bằng widget thật
+                old_widget = self.stack.widget(index)
+                self.stack.removeWidget(old_widget)
+                old_widget.deleteLater()
+                self.stack.insertWidget(index, widget)
+            return self._pages[index]
+        return None
+
+    @property
+    def page_dashboard(self):
+        return self._get_or_create_page(0)
+
+    @property
+    def page_data_prot(self):
+        return self._get_or_create_page(1)
+
+    @property
+    def page_sys_mon(self):
+        return self._get_or_create_page(2)
+
+    @property
+    def page_risk(self):
+        return self._get_or_create_page(3)
+
+    @property
+    def page_assistant(self):
+        return self._get_or_create_page(4)
+
+    @property
+    def page_incident(self):
+        return self._get_or_create_page(5)
+
+    @property
+    def page_quarantine(self):
+        return self._get_or_create_page(6)
+
+    @property
+    def page_reports(self):
+        return self._get_or_create_page(7)
+
+    @property
+    def page_settings(self):
+        return self._get_or_create_page(8)
+
+    # ---------- Điều khiển giao diện ----------
     def _restore_from_tray(self):
         self.showNormal()
         self.activateWindow()
@@ -129,25 +182,27 @@ class MainWindow(QMainWindow):
     def _quit_application(self):
         self._force_quit = True
         self.timer.stop()
+        if self._ollama_worker and self._ollama_worker.isRunning():
+            self._ollama_worker.wait(1000)
         QApplication.quit()
 
     def _switch_page(self, index: int):
+        widget = self._get_or_create_page(index)
         self.stack.setCurrentIndex(index)
         if 0 <= index < len(self.PAGE_TITLES):
             self.title_bar.set_title(self.PAGE_TITLES[index])
         
         # Làm mới dữ liệu trang khi người dùng chuyển tab
-        current_widget = self.stack.currentWidget()
-        if hasattr(current_widget, "refresh_data"):
-            current_widget.refresh_data()
-        elif hasattr(current_widget, "refresh_events"):
-            current_widget.refresh_events()
-        elif hasattr(current_widget, "refresh_all"):
-            current_widget.refresh_all()
-        elif hasattr(current_widget, "refresh_vault"):
-            current_widget.refresh_vault()
-        elif hasattr(current_widget, "refresh_report"):
-            current_widget.refresh_report()
+        if hasattr(widget, "refresh_data"):
+            widget.refresh_data()
+        elif hasattr(widget, "refresh_events"):
+            widget.refresh_events()
+        elif hasattr(widget, "refresh_all"):
+            widget.refresh_all()
+        elif hasattr(widget, "refresh_vault"):
+            widget.refresh_vault()
+        elif hasattr(widget, "refresh_report"):
+            widget.refresh_report()
 
     def _toggle_agent(self):
         st = self.db_service.get_agent_status()
@@ -161,17 +216,29 @@ class MainWindow(QMainWindow):
         self._poll_status()
         self._switch_page(self.stack.currentIndex())
 
+    def _on_ollama_status_checked(self, available: bool, model: str):
+        """Nhận kết quả từ worker ngầm và cập nhật UI TitleBar cùng Dashboard (không bao giờ khựng UI)."""
+        self.title_bar.update_ollama_status(available, model)
+        if self._pages[0] is not None and hasattr(self._pages[0], "set_ollama_status"):
+            self._pages[0].set_ollama_status(available, model)
+
     def _poll_status(self):
-        # 1. Kiểm tra trạng thái Agent
+        # 1. Kiểm tra trạng thái Agent (từ SQLite)
         st = self.db_service.get_agent_status()
         is_alive = st.get("is_alive", False) or self.agent_controller.is_agent_running()
         self.title_bar.update_agent_status(is_alive, st.get("state", "stopped"))
         self.tray_manager.update_agent_status(is_alive)
 
-        # 2. Kiểm tra Ollama
+        # 2. Kiểm tra Ollama bất đồng bộ qua QThread worker (Zero UI blocking)
         cfg = self.settings_service.get_config()
-        ollama_st = self.agent_controller.check_ollama_status(cfg.get("ollama_url", "http://localhost:11434"))
-        self.title_bar.update_ollama_status(ollama_st.get("available", False), cfg.get("ollama_model", "qwen3.5:4b"))
+        ollama_cfg = cfg.get("ollama", {})
+        if ollama_cfg.get("enabled", True):
+            if self._ollama_worker is None or not self._ollama_worker.isRunning():
+                ollama_url = cfg.get("ollama_url") or ollama_cfg.get("url", "http://localhost:11434")
+                ollama_model = cfg.get("ollama_model") or ollama_cfg.get("model", "qwen3.5:4b")
+                self._ollama_worker = OllamaCheckWorker(self.agent_controller, ollama_url, ollama_model, self)
+                self._ollama_worker.status_checked.connect(self._on_ollama_status_checked)
+                self._ollama_worker.start()
 
         # 3. Thông báo cảnh báo mới nếu bật notify_desktop
         if cfg.get("notify_desktop", True):
@@ -180,16 +247,18 @@ class MainWindow(QMainWindow):
                 if a.get("severity") in ("high", "medium") and a.get("status") == "open":
                     self.notification_service.notify_alert(a)
 
-        # 4. Nếu đang ở Dashboard thì refresh KPI
-        if self.stack.currentIndex() == 0:
-            self.page_dashboard.refresh_data()
-        elif self.stack.currentIndex() == 5:
-            self.page_incident.refresh_pending()
+        # 4. Nếu đang ở Dashboard thì refresh KPI nhẹ nhàng
+        if self.stack.currentIndex() == 0 and self._pages[0] is not None:
+            self._pages[0].refresh_data()
+        elif self.stack.currentIndex() == 5 and self._pages[5] is not None:
+            self._pages[5].refresh_pending()
 
     def closeEvent(self, event):
         """Khi bấm X, thu nhỏ xuống khay hệ thống thay vì tắt ứng dụng."""
         if self._force_quit:
             self.timer.stop()
+            if self._ollama_worker and self._ollama_worker.isRunning():
+                self._ollama_worker.wait(1000)
             event.accept()
         else:
             event.ignore()

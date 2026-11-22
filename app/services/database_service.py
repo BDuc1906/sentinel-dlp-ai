@@ -138,6 +138,58 @@ class DatabaseService:
     def get_alerts_by_severity(self) -> List[Dict[str, Any]]:
         return self._rows("SELECT severity, COUNT(*) as count FROM alerts GROUP BY severity")
 
+    def get_threat_analytics(self) -> Dict[str, Any]:
+        """Tổng hợp phân tích rủi ro theo nhóm hành vi và mức độ nghiêm trọng bằng SQL thuần (siêu tốc)."""
+        sev_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+        sev_rows = self._rows("SELECT severity, COUNT(*) as c FROM alerts GROUP BY severity")
+        for r in sev_rows:
+            s = (r.get("severity") or "low").lower()
+            if s in sev_counts:
+                sev_counts[s] = r["c"]
+
+        crit_rows = self._rows("SELECT COUNT(*) as c FROM alerts WHERE score >= 85")
+        critical_count = crit_rows[0]["c"] if crit_rows else 0
+        sev_counts["critical"] = critical_count
+
+        rule_rows = self._rows("SELECT rule, COUNT(*) as c FROM alerts GROUP BY rule")
+        behavior_counts = {
+            "PII Exposure": 0,
+            "USB Activity": 0,
+            "Suspicious Process": 0,
+            "Bulk Modification": 0,
+            "UEBA Anomaly": 0,
+            "Other Disguise": 0,
+        }
+        total_threats = 0
+        for r in rule_rows:
+            rule = r.get("rule") or ""
+            count = r.get("c", 0)
+            total_threats += count
+            if rule in ("R01_SENSITIVE_FILE", "R04_ARCHIVE_SENSITIVE"):
+                behavior_counts["PII Exposure"] += count
+            elif rule in ("R02_USB_PLAIN_SENSITIVE", "R03_MASS_USB_COPY"):
+                behavior_counts["USB Activity"] += count
+            elif rule in ("R08_SUSPICIOUS_INGRESS",):
+                behavior_counts["Suspicious Process"] += count
+            elif rule in ("R05_MASS_ACCESS", "R07_MASS_EXTENSION_CHANGE", "R10_HIGH_ENTROPY_RANSOM"):
+                behavior_counts["Bulk Modification"] += count
+            elif rule in ("R11_UEBA_ANOMALY",):
+                behavior_counts["UEBA Anomaly"] += count
+            else:
+                behavior_counts["Other Disguise"] += count
+
+        today_start = time.mktime(time.strptime(time.strftime("%Y-%m-%d"), "%Y-%m-%d"))
+        today_rows = self._rows("SELECT COUNT(*) as c FROM alerts WHERE ts >= ?", (today_start,))
+        today_threats = today_rows[0]["c"] if today_rows else 0
+
+        return {
+            "severity_counts": sev_counts,
+            "behavior_counts": behavior_counts,
+            "today_threats": today_threats,
+            "critical_count": critical_count,
+            "total_threats": total_threats,
+        }
+
     # ================= Hành động Human-in-the-Loop =================
     def list_pending_actions(self) -> List[Dict[str, Any]]:
         sql = """

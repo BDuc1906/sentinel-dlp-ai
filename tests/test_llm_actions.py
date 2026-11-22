@@ -72,6 +72,18 @@ class TestLLMAndActions(unittest.TestCase):
         import os
         self.assertFalse(actions.block_process(os.getpid())[0])
 
+    def test_quarantine_integrity_tampering(self):
+        tmp = Path(tempfile.mkdtemp())
+        f = tmp / "sensitive_doc.txt"
+        f.write_text("Dữ liệu gốc bí mật", encoding="utf-8")
+        ok, msg = actions.quarantine_file(f, tmp / "q")
+        self.assertTrue(ok)
+        q = next(p for p in (tmp / "q").iterdir() if p.suffix == ".txt")
+        # Giả lập kẻ tấn công hoặc sự cố phần cứng làm hỏng nội dung tệp trong quarantine
+        q.write_text("Dữ liệu đã bị can thiệp trái phép", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            actions.restore_file(q)
+
 
 if __name__ == "__main__":
     unittest.main()
