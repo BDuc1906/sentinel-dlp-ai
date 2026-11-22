@@ -67,3 +67,44 @@ class SettingsService:
             self.save_config(cfg)
             return True
         return False
+
+    # ================= Khởi động cùng Windows (Startup with Windows) =================
+    REG_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    APP_NAME = "SentinelDLPAgent"
+
+    def is_startup_enabled(self) -> bool:
+        """Kiểm tra xem ứng dụng đã được đăng ký khởi động cùng Windows chưa."""
+        import sys
+        if sys.platform != "win32":
+            return False
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.REG_RUN_KEY, 0, winreg.KEY_READ) as key:
+                val, _ = winreg.QueryValueEx(key, self.APP_NAME)
+                return bool(val)
+        except Exception:
+            return False
+
+    def set_startup_enabled(self, enable: bool) -> bool:
+        """Bật/tắt tự động khởi động cùng Windows qua Registry."""
+        import sys
+        if sys.platform != "win32":
+            return False
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.REG_RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+                if enable:
+                    # Trỏ vào pythonw.exe và file run_app.py
+                    root = self.config_path.parent
+                    run_script = root / "run_app.py"
+                    pyw_bin = sys.executable.replace("python.exe", "pythonw.exe")
+                    cmd = f'"{pyw_bin}" "{run_script}"'
+                    winreg.SetValueEx(key, self.APP_NAME, 0, winreg.REG_SZ, cmd)
+                else:
+                    try:
+                        winreg.DeleteValue(key, self.APP_NAME)
+                    except FileNotFoundError:
+                        pass
+            return True
+        except Exception:
+            return False

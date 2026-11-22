@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.services.agent_tools import AgentTools
 from app.services.database_service import DatabaseService
 from app.theme.palette import (
     ACCENT,
@@ -33,6 +34,7 @@ class AssistantPage(QWidget):
     def __init__(self, db_service: DatabaseService, parent=None):
         super().__init__(parent)
         self.db = db_service
+        self.agent_tools = AgentTools(self.db)
         self.worker = None
 
         layout = QVBoxLayout(self)
@@ -208,16 +210,41 @@ class AssistantPage(QWidget):
         self.btn_send.setEnabled(False)
         self.badge_status.set_badge("ĐANG SUY LUẬN...", "warning")
 
-        self.worker = AIWorker(prompt=prompt)
+        self.worker = AIWorker(prompt=prompt, agent_tools=self.agent_tools)
+        self.worker.tool_called.connect(self._on_tool_called)
         self.worker.response_ready.connect(self._on_ai_response)
         self.worker.error.connect(self._on_ai_error)
         self.worker.start()
 
-    def _on_ai_response(self, answer: str):
+    def _on_tool_called(self, tool_name: str, args: dict):
+        args_str = ", ".join(f"{k}={v}" for k, v in args.items()) if args else ""
+        self._append_system_msg(f"🛠️ <b>Vòng lặp Agent:</b> Đang gọi công cụ <code>{tool_name}({args_str})</code>...")
+
+    def _on_ai_response(self, answer: str, tools_used: list):
         self.progress.setVisible(False)
         self.btn_send.setEnabled(True)
         self.badge_status.set_badge("SẴN SÀNG", "safe")
-        self._append_ai_msg(answer)
+
+        provenance = ""
+        if tools_used:
+            tool_names = ", ".join(f"<code>{t['name']}</code>" for t in tools_used)
+            provenance = (
+                f"<div style='margin-top: 8px; padding-top: 6px; border-top: 1px dashed #2A3A52; color: #34D399; font-size: 11px;'>"
+                f"✅ <i>Dữ liệu đã được kiểm chứng qua công cụ cục bộ: {tool_names}</i>"
+                f"</div>"
+            )
+
+        formatted = answer.replace("\n", "<br>")
+        html = f"""
+        <div style="margin-bottom: 16px;">
+            <div style="background-color: #172337; border: 1px solid #2A3A52; border-left: 3px solid #22D3EE; color: #E5EDF7; padding: 12px 16px; border-radius: 8px;">
+                <b style="color: #22D3EE;">🤖 Trợ lý AI (Qwen):</b><br><br>
+                {formatted}
+                {provenance}
+            </div>
+        </div>
+        """
+        self.chat_display.append(html)
 
     def _on_ai_error(self, err: str):
         self.progress.setVisible(False)

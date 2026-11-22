@@ -218,7 +218,7 @@ class IncidentCenterPage(QWidget):
             btn_ok = QPushButton("Duyệt")
             btn_ok.setCursor(Qt.PointingHandCursor)
             btn_ok.setStyleSheet("background-color: #065F46; color: #34D399; font-size: 11px; padding: 3px 8px;")
-            btn_ok.clicked.connect(lambda _, a_id=act.get("id"): self._approve_action(a_id))
+            btn_ok.clicked.connect(lambda _, a_id=act.get("id"), a_data=act: self._approve_action(a_id, a_data))
 
             btn_no = QPushButton("Từ chối")
             btn_no.setCursor(Qt.PointingHandCursor)
@@ -295,7 +295,15 @@ class IncidentCenterPage(QWidget):
         """
         self.txt_detail.setHtml(html)
 
-    def _approve_action(self, action_id: int):
+    def _approve_action(self, action_id: int, action_data: dict = None):
+        if action_data:
+            from app.ui.dialogs.confirmation_dialog import ActionConfirmDialog
+            action_code = action_data.get("action", "")
+            action_vi = ACTION_NAMES_VI.get(action_code, action_code)
+            target = action_data.get("target", "-")
+            dlg = ActionConfirmDialog(action_vi, target, action_data, self)
+            if dlg.exec() != ActionConfirmDialog.Accepted:
+                return
         self.db.approve_action(action_id)
         self.refresh_all()
 

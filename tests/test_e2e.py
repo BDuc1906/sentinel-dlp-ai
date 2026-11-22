@@ -35,7 +35,12 @@ class TestEndToEnd(unittest.TestCase):
         with zipfile.ZipFile(watch / "kh.zip", "w") as z:
             z.write(csv, "kh.csv")
         time.sleep(1.5)
-        os.rename(csv, watch / "kh.dat")
+        for _ in range(5):
+            try:
+                os.rename(csv, watch / "kh.dat")
+                break
+            except PermissionError:
+                time.sleep(0.5)
         time.sleep(2.0)
         (watch / "ghi_chu.txt").write_text("Không có gì nhạy cảm", encoding="utf-8")
         time.sleep(1.5)

@@ -154,11 +154,14 @@ class SettingsPage(QWidget):
         self.chk_notify = QCheckBox("Bật thông báo màn hình Windows (Windows Toast)")
         grid.addWidget(self.chk_notify, 10, 0, 1, 2)
 
+        self.chk_startup = QCheckBox("Tự động khởi động cùng Windows khi đăng nhập (Startup with Windows)")
+        grid.addWidget(self.chk_startup, 11, 0, 1, 2)
+
         self.chk_quarantine_auto = QCheckBox("Tự động cách ly tệp khi rủi ro nghiêm trọng (Không hỏi)")
-        grid.addWidget(self.chk_quarantine_auto, 11, 0, 1, 2)
+        grid.addWidget(self.chk_quarantine_auto, 12, 0, 1, 2)
 
         self.chk_block_auto = QCheckBox("Tự động chặn tiến trình lạ khi rò rỉ dữ liệu (Không hỏi)")
-        grid.addWidget(self.chk_block_auto, 12, 0, 1, 2)
+        grid.addWidget(self.chk_block_auto, 13, 0, 1, 2)
 
         form_layout.addLayout(grid)
         form_layout.addStretch()
@@ -196,6 +199,7 @@ class SettingsPage(QWidget):
         self.txt_ollama_model.setText(cfg.get("ollama_model", "qwen3.5:4b"))
 
         self.chk_notify.setChecked(cfg.get("notify_desktop", True))
+        self.chk_startup.setChecked(self.settings.is_startup_enabled())
         self.chk_quarantine_auto.setChecked(cfg.get("quarantine_auto", False))
         self.chk_block_auto.setChecked(cfg.get("block_process_auto", False))
 
@@ -228,6 +232,7 @@ class SettingsPage(QWidget):
 
         try:
             self.settings.save_config(cfg)
+            self.settings.set_startup_enabled(self.chk_startup.isChecked())
             self.txt_raw_json.setPlainText(self.settings.get_raw_json())
             QMessageBox.information(self, "Thành công", "Đã lưu cấu hình thành công!\n(Lưu ý: Khởi động lại Agent để áp dụng ngay các thay đổi cảm biến)")
         except Exception as e:

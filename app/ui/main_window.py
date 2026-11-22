@@ -2,6 +2,7 @@
 from pathlib import Path
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QMainWindow,
     QStackedWidget,
@@ -11,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from app.controllers.agent_controller import AgentController
 from app.services.database_service import DatabaseService
+from app.services.notification_service import NotificationService
 from app.services.settings_service import SettingsService
 from app.theme.palette import BG_MAIN
 from app.ui.pages.assistant_page import AssistantPage
@@ -24,6 +26,7 @@ from app.ui.pages.settings_page import SettingsPage
 from app.ui.pages.system_monitor_page import SystemMonitorPage
 from app.ui.sidebar import Sidebar
 from app.ui.title_bar import TitleBar
+from app.ui.tray_manager import TrayManager
 
 
 class MainWindow(QMainWindow):
@@ -102,12 +105,31 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.page_reports)
         self.stack.addWidget(self.page_settings)
 
-        # 4. Timer làm mới định kỳ (mỗi 3 giây)
+        # 4. System Tray & Notification Service
+        self._force_quit = False
+        self.tray_manager = TrayManager(self)
+        self.notification_service = NotificationService(self.tray_manager.tray)
+        self.tray_manager.show_window_requested.connect(self._restore_from_tray)
+        self.tray_manager.toggle_monitoring_requested.connect(self._toggle_agent)
+        self.tray_manager.scan_requested.connect(lambda: self._switch_page(1))
+        self.tray_manager.quit_requested.connect(self._quit_application)
+
+        # 5. Timer làm mới định kỳ (mỗi 3 giây)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._poll_status)
         self.timer.start(3000)
 
         self._poll_status()
+
+    def _restore_from_tray(self):
+        self.showNormal()
+        self.activateWindow()
+        self.raise_()
+
+    def _quit_application(self):
+        self._force_quit = True
+        self.timer.stop()
+        QApplication.quit()
 
     def _switch_page(self, index: int):
         self.stack.setCurrentIndex(index)
@@ -144,19 +166,36 @@ class MainWindow(QMainWindow):
         st = self.db_service.get_agent_status()
         is_alive = st.get("is_alive", False) or self.agent_controller.is_agent_running()
         self.title_bar.update_agent_status(is_alive, st.get("state", "stopped"))
+        self.tray_manager.update_agent_status(is_alive)
 
         # 2. Kiểm tra Ollama
         cfg = self.settings_service.get_config()
         ollama_st = self.agent_controller.check_ollama_status(cfg.get("ollama_url", "http://localhost:11434"))
         self.title_bar.update_ollama_status(ollama_st.get("available", False), cfg.get("ollama_model", "qwen3.5:4b"))
 
-        # 3. Nếu đang ở Dashboard thì refresh KPI
+        # 3. Thông báo cảnh báo mới nếu bật notify_desktop
+        if cfg.get("notify_desktop", True):
+            recent_alerts = self.db_service.list_alerts(limit=3)
+            for a in recent_alerts:
+                if a.get("severity") in ("high", "medium") and a.get("status") == "open":
+                    self.notification_service.notify_alert(a)
+
+        # 4. Nếu đang ở Dashboard thì refresh KPI
         if self.stack.currentIndex() == 0:
             self.page_dashboard.refresh_data()
         elif self.stack.currentIndex() == 5:
             self.page_incident.refresh_pending()
 
     def closeEvent(self, event):
-        """Dọn dẹp tài nguyên khi tắt ứng dụng."""
-        self.timer.stop()
-        event.accept()
+        """Khi bấm X, thu nhỏ xuống khay hệ thống thay vì tắt ứng dụng."""
+        if self._force_quit:
+            self.timer.stop()
+            event.accept()
+        else:
+            event.ignore()
+            self.hide()
+            self.tray_manager.show_balloon(
+                "Sentinel DLP đang chạy ngầm",
+                "Ứng dụng tiếp tục bảo vệ dữ liệu trên khay hệ thống.\nNhấp đúp vào biểu tượng để mở lại.",
+                timeout_ms=3000
+            )
