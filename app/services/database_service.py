@@ -212,13 +212,31 @@ class DatabaseService:
         """
         return self._rows(sql, (limit,))
 
-    def approve_action(self, action_id: int) -> None:
-        """Duyệt thực thi hành động cách ly hoặc chặn tiến trình."""
+    def set_action_status(self, action_id: int, status: str, result: Optional[str] = None) -> None:
+        self._exec("UPDATE actions SET status=?, result=COALESCE(?, result) WHERE id=?", (status, result, action_id))
+
+    def approve_action(self, action_id: int) -> Dict[str, Any]:
+        """Duyệt và lập tức thực thi an toàn hành động cách ly hoặc kết thúc tiến trình (Human-in-the-Loop)."""
         self._exec("UPDATE actions SET status='approved' WHERE id=?", (action_id,))
-        # Tự động cập nhật alert tương ứng sang handled
-        rows = self._rows("SELECT alert_id FROM actions WHERE id=?", (action_id,))
-        if rows and rows[0]["alert_id"]:
-            self._exec("UPDATE alerts SET status='handled' WHERE id=?", (rows[0]["alert_id"],))
+        rows = self._rows("SELECT alert_id, action, target FROM actions WHERE id=?", (action_id,))
+        res_info = {"ok": True, "msg": "Đã phê duyệt"}
+        if rows:
+            act_info = rows[0]
+            if act_info.get("alert_id"):
+                self._exec("UPDATE alerts SET status='handled' WHERE id=?", (act_info["alert_id"],))
+
+            from agent import actions
+            act_type = act_info.get("action")
+            target = act_info.get("target")
+            if act_type == "quarantine" and self.quarantine_dir:
+                ok, msg = actions.quarantine_file(target, str(self.quarantine_dir))
+                self.set_action_status(action_id, "executed" if ok else "failed", msg)
+                res_info = {"ok": ok, "msg": msg}
+            elif act_type == "block_process":
+                ok, msg = actions.block_process(target)
+                self.set_action_status(action_id, "executed" if ok else "failed", msg)
+                res_info = {"ok": ok, "msg": msg}
+        return res_info
 
     def reject_action(self, action_id: int) -> None:
         """Từ chối hành động."""
