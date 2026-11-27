@@ -1,4 +1,4 @@
-"""TitleBar: Thanh tiêu đề trên cùng hiển thị trạng thái hệ thống và nút điều khiển."""
+"""TitleBar: Thanh tiêu đề trên cùng hiển thị trạng thái hệ thống, heartbeat và nút điều khiển v2.1."""
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
@@ -27,22 +27,32 @@ class TitleBar(QFrame):
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(20, 8, 20, 8)
-        layout.setSpacing(14)
+        layout.setSpacing(12)
 
-        # 1. Page Title & Breadcrumb
+        # 1. Page Title
         self.lbl_title = QLabel("TỔNG QUAN HỆ THỐNG")
-        self.lbl_title.setStyleSheet(f"font-size: 16px; font-weight: 700; color: {TEXT_PRIMARY};")
+        self.lbl_title.setStyleSheet(f"font-size: 15px; font-weight: 700; color: {TEXT_PRIMARY};")
         layout.addWidget(self.lbl_title)
 
         layout.addStretch()
 
-        # 2. Ollama Status Badge
-        self.badge_ollama = StatusBadge("OLLAMA OFFLINE", "neutral")
-        layout.addWidget(self.badge_ollama)
+        # 2. Heartbeat Indicator
+        self.lbl_heartbeat = QLabel("⏱️ Heartbeat: Đang kết nối...")
+        self.lbl_heartbeat.setStyleSheet(f"font-size: 11px; color: {TEXT_MUTED}; margin-right: 6px;")
+        layout.addWidget(self.lbl_heartbeat)
 
-        # 3. Agent Running Status
-        self.badge_agent = StatusBadge("AGENT: CHƯA CHẠY", "danger")
+        # 3. Separate Status Badges
+        # Badge A: Agent Process Status
+        self.badge_agent = StatusBadge("AGENT: STOPPED", "danger")
         layout.addWidget(self.badge_agent)
+
+        # Badge B: Protection Mode Status
+        self.badge_protection = StatusBadge("BẢO VỆ: TẮT", "danger")
+        layout.addWidget(self.badge_protection)
+
+        # Badge C: Ollama AI Status
+        self.badge_ollama = StatusBadge("OLLAMA: OFFLINE", "neutral")
+        layout.addWidget(self.badge_ollama)
 
         # 4. Action Buttons
         self.btn_toggle_agent = QPushButton("Khởi động Agent")
@@ -55,6 +65,7 @@ class TitleBar(QFrame):
                 border-radius: 6px;
                 padding: 6px 14px;
                 font-weight: 600;
+                font-size: 12px;
             }}
             QPushButton:hover {{
                 background-color: #2563EB;
@@ -86,26 +97,32 @@ class TitleBar(QFrame):
     def set_title(self, text: str):
         self.lbl_title.setText(text.upper())
 
-    def update_agent_status(self, is_alive: bool, state: str = "stopped"):
+    def update_agent_status(self, is_alive: bool, state: str = "stopped", heartbeat_text: str = ""):
+        if heartbeat_text:
+            self.lbl_heartbeat.setText(f"⏱️ Heartbeat: {heartbeat_text}")
+
         if is_alive:
-            self.badge_agent.set_badge("🛡️ ĐANG BẢO VỆ", "safe")
+            self.badge_agent.set_badge("AGENT: RUNNING", "safe")
+            self.badge_protection.set_badge("BẢO VỆ: HOẠT ĐỘNG", "safe")
             self.btn_toggle_agent.setText("Dừng Agent")
-            self.btn_toggle_agent.setStyleSheet(f"""
-                QPushButton {{
+            self.btn_toggle_agent.setStyleSheet("""
+                QPushButton {
                     background-color: #7F1D1D;
                     color: #F87171;
                     border: 1px solid #DC2626;
                     border-radius: 6px;
                     padding: 6px 14px;
                     font-weight: 600;
-                }}
-                QPushButton:hover {{
+                    font-size: 12px;
+                }
+                QPushButton:hover {
                     background-color: #991B1B;
                     color: #FFFFFF;
-                }}
+                }
             """)
         else:
             self.badge_agent.set_badge(f"AGENT: {state.upper()}", "danger")
+            self.badge_protection.set_badge("BẢO VỆ: TẠM DỪNG", "danger")
             self.btn_toggle_agent.setText("Khởi động Agent")
             self.btn_toggle_agent.setStyleSheet(f"""
                 QPushButton {{
@@ -115,6 +132,7 @@ class TitleBar(QFrame):
                     border-radius: 6px;
                     padding: 6px 14px;
                     font-weight: 600;
+                    font-size: 12px;
                 }}
                 QPushButton:hover {{
                     background-color: #2563EB;
@@ -123,6 +141,6 @@ class TitleBar(QFrame):
 
     def update_ollama_status(self, is_available: bool, model_name: str = "qwen3.5:4b"):
         if is_available:
-            self.badge_ollama.set_badge(f"🤖 {model_name} SẴN SÀNG", "info")
+            self.badge_ollama.set_badge(f"OLLAMA: SẴN SÀNG", "info")
         else:
-            self.badge_ollama.set_badge("🤖 OLLAMA OFFLINE", "neutral")
+            self.badge_ollama.set_badge("OLLAMA: OFFLINE", "neutral")

@@ -233,7 +233,7 @@ class MainWindow(QMainWindow):
         # 1. Kiểm tra trạng thái Agent (từ SQLite)
         st = self.db_service.get_agent_status()
         is_alive = st.get("is_alive", False) or self.agent_controller.is_agent_running()
-        self.title_bar.update_agent_status(is_alive, st.get("state", "stopped"))
+        self.title_bar.update_agent_status(is_alive, st.get("state", "stopped"), st.get("heartbeat_text", ""))
         self.tray_manager.update_agent_status(is_alive)
 
         # 2. Kiểm tra Ollama bất đồng bộ qua QThread worker (Zero UI blocking)

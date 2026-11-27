@@ -1,5 +1,5 @@
-"""DashboardPage: Trung tâm điều hành an ninh dữ liệu (Enterprise Cybersecurity - Dark SOC).
-Cung cấp cái nhìn toàn cảnh về trạng thái bảo vệ, phân tích rủi ro, cảnh báo mới nhất và sức khỏe hệ thống.
+"""DashboardPage: Trung tâm điều hành an ninh dữ liệu (Enterprise Cybersecurity - Dark SOC v2.1).
+Đáp ứng chuẩn mực thiết kế 10/10 với bộ lọc thời gian, phân tích mối đe dọa chi tiết và chẩn đoán cảm biến thực tế.
 """
 import os
 import time
@@ -9,12 +9,14 @@ from typing import Any, Dict, Optional
 import psutil
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QProgressBar,
+    QPushButton,
     QScrollArea,
     QTableWidget,
     QTableWidgetItem,
@@ -27,6 +29,7 @@ from app.services.database_service import DatabaseService
 from app.services.settings_service import SettingsService
 from app.theme.palette import (
     ACCENT,
+    BG_MAIN,
     BG_SURFACE,
     BORDER,
     CRITICAL,
@@ -39,11 +42,12 @@ from app.theme.palette import (
     WARNING,
 )
 from app.ui.components.metric_card import MetricCard
+from app.ui.components.risk_gauge import RiskScoreGauge
 from app.ui.components.status_badge import StatusBadge
 
 
 class BehaviorBar(QWidget):
-    """Thanh hiển thị tỷ lệ phân bổ hành vi rủi ro mượt mà, tối ưu hiệu năng."""
+    """Thanh hiển thị tỷ lệ phân bổ hành vi rủi ro mượt mà."""
     def __init__(self, label: str, icon: str, color_hex: str, parent=None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
@@ -52,7 +56,7 @@ class BehaviorBar(QWidget):
 
         self.lbl_name = QLabel(f"{icon} {label}")
         self.lbl_name.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 500;")
-        self.lbl_name.setFixedWidth(160)
+        self.lbl_name.setFixedWidth(165)
         layout.addWidget(self.lbl_name)
 
         self.bar = QProgressBar()
@@ -75,7 +79,7 @@ class BehaviorBar(QWidget):
 
         self.lbl_count = QLabel("0 (0%)")
         self.lbl_count.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px; font-weight: 600;")
-        self.lbl_count.setFixedWidth(65)
+        self.lbl_count.setFixedWidth(70)
         self.lbl_count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         layout.addWidget(self.lbl_count)
 
@@ -86,7 +90,14 @@ class BehaviorBar(QWidget):
 
 
 class DashboardPage(QWidget):
-    """Trang tổng quan SOC: Trả lời nhanh 4 câu hỏi bảo mật của người dùng mà không gây lag UI."""
+    """Trang tổng quan SOC Enterprise v2.1."""
+
+    TIME_WINDOWS = {
+        0: ("24 Giờ", 86400),
+        1: ("7 Ngày", 7 * 86400),
+        2: ("30 Ngày", 30 * 86400),
+        3: ("Tất cả", None),
+    }
 
     def __init__(
         self,
@@ -99,363 +110,380 @@ class DashboardPage(QWidget):
         self.db = db_service
         self.settings_svc = settings_service
         self.agent_ctrl = agent_controller
+        self._current_window_sec: Optional[int] = 86400
 
-        # Cache dữ liệu chống giật lag UI
+        # Cache chống nháy giao diện
         self._last_kpis: Optional[Dict[str, Any]] = None
-        self._last_alert_ids: Optional[list] = None
         self._last_threat_analytics: Optional[Dict[str, Any]] = None
+        self._last_health: Optional[Dict[str, Any]] = None
+        self._last_alert_ids: Optional[list] = None
 
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(24, 20, 24, 20)
-        main_layout.setSpacing(18)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setStyleSheet(f"QScrollArea {{ background: transparent; border: none; }}")
+
+        content = QWidget()
+        main_layout = QVBoxLayout(content)
+        main_layout.setContentsMargins(20, 16, 20, 16)
+        main_layout.setSpacing(16)
 
         # =========================================================================
-        # KHU VỰC A: TỔNG QUAN TRẠNG THÁI BẢO VỆ (SECURITY OVERVIEW - 4 METRIC CARDS)
+        # 1. HEADER ROW: TIÊU ĐỀ & BỘ LỌC THỜI GIAN (24H, 7D, 30D, ALL)
+        # =========================================================================
+        filter_header = QHBoxLayout()
+        lbl_dash_title = QLabel("TỔNG QUAN AN NINH & GIÁM SÁT ĐIỂM CUỐI (SOC DASHBOARD v2.1)")
+        lbl_dash_title.setStyleSheet(f"font-size: 13px; font-weight: 700; color: {TEXT_PRIMARY}; letter-spacing: 0.5px;")
+        filter_header.addWidget(lbl_dash_title)
+        filter_header.addStretch()
+
+        lbl_filter = QLabel("Khoảng thời gian:")
+        lbl_filter.setStyleSheet(f"font-size: 11px; color: {TEXT_MUTED};")
+        filter_header.addWidget(lbl_filter)
+
+        self.btn_time_group = QButtonGroup(self)
+        self.btn_time_group.setExclusive(True)
+
+        for btn_id, (label, w_sec) in self.TIME_WINDOWS.items():
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background-color: #111C2E;
+                    border: 1px solid {BORDER};
+                    color: {TEXT_SECONDARY};
+                    padding: 4px 10px;
+                    border-radius: 4px;
+                    font-size: 11px;
+                    font-weight: 600;
+                }}
+                QPushButton:hover {{
+                    background-color: #172337;
+                    color: {TEXT_PRIMARY};
+                }}
+                QPushButton:checked {{
+                    background-color: #1E2D43;
+                    border-color: {ACCENT};
+                    color: {ACCENT};
+                }}
+            """)
+            self.btn_time_group.addButton(btn, btn_id)
+            filter_header.addWidget(btn)
+            if btn_id == 0:
+                btn.setChecked(True)
+
+        self.btn_time_group.idClicked.connect(self._on_time_filter_changed)
+        main_layout.addLayout(filter_header)
+
+        # =========================================================================
+        # 2. KHU VỰC A: 4 THẺ CHỈ SỐ KPI ĐỀ XUẤT 10/10
         # =========================================================================
         kpi_layout = QHBoxLayout()
-        kpi_layout.setSpacing(16)
+        kpi_layout.setSpacing(14)
 
-        self.card_agent = MetricCard("TRẠNG THÁI BẢO VỆ", "CHECKING", "Đang khởi tạo...", PRIMARY)
-        self.card_threats = MetricCard("CẢNH BÁO TRONG NGÀY", "0", "0 tổng sự cố đã ghi nhận", WARNING)
-        self.card_files = MetricCard("TỆP TIN & SỰ KIỆN", "0", "Giám sát thời gian thực", PRIMARY)
-        self.card_critical = MetricCard("CẢNH BÁO NGHIÊM TRỌNG", "0", "Mức High & Critical", CRITICAL)
+        self.card_agent = MetricCard("TRẠNG THÁI BẢO VỆ", "CHECKING", "Agent và cảm biến hoạt động", PRIMARY)
+        self.card_threats_today = MetricCard("CẢNH BÁO HÔM NAY", "0", "Theo dữ liệu thực tế", WARNING)
+        self.card_events_window = MetricCard("SỰ KIỆN ĐÃ GIÁM SÁT", "0", "Trong khoảng thời gian đã chọn", PRIMARY)
+        self.card_unresolved = MetricCard("SỰ CỐ CHƯA XỬ LÝ", "0", "Mức Critical và High", CRITICAL)
 
         kpi_layout.addWidget(self.card_agent)
-        kpi_layout.addWidget(self.card_threats)
-        kpi_layout.addWidget(self.card_files)
-        kpi_layout.addWidget(self.card_critical)
+        kpi_layout.addWidget(self.card_threats_today)
+        kpi_layout.addWidget(self.card_events_window)
+        kpi_layout.addWidget(self.card_unresolved)
         main_layout.addLayout(kpi_layout)
 
         # =========================================================================
-        # KHU VỰC B & D: PHÂN TÍCH RỦI RO (THREAT ANALYTICS) & THÀNH PHẦN BẢO VỆ (HEALTH)
+        # 3. KHU VỰC B & D: PHÂN TÍCH MỐI ĐE DỌA & PROTECTION HEALTH
         # =========================================================================
         middle_layout = QHBoxLayout()
-        middle_layout.setSpacing(16)
+        middle_layout.setSpacing(14)
 
-        # --- BỘ PHẬN B: Phân tích rủi ro & Phân loại hành vi ---
+        # --- PHÂN TÍCH MỐI ĐE DỌA (THREAT ANALYTICS) ---
         threat_card = QFrame()
         threat_card.setObjectName("Card")
-        threat_card.setStyleSheet(f"""
-            QFrame#Card {{
-                background-color: {BG_SURFACE};
-                border: 1px solid {BORDER};
-                border-radius: 8px;
-            }}
-        """)
+        threat_card.setStyleSheet(f"QFrame#Card {{ background-color: {BG_SURFACE}; border: 1px solid {BORDER}; border-radius: 8px; }}")
         threat_layout = QVBoxLayout(threat_card)
-        threat_layout.setContentsMargins(18, 14, 18, 14)
-        threat_layout.setSpacing(10)
+        threat_layout.setContentsMargins(16, 12, 16, 12)
+        threat_layout.setSpacing(8)
 
-        header_threat = QHBoxLayout()
-        lbl_threat_title = QLabel("PHÂN TÍCH HÀNH VI RỦI RO (THREAT ANALYTICS)")
+        threat_top_row = QHBoxLayout()
+        lbl_threat_title = QLabel("PHÂN TÍCH MỐI ĐE DỌA & HÀNH VI (THREAT ANALYTICS)")
         lbl_threat_title.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXT_PRIMARY};")
-        header_threat.addWidget(lbl_threat_title)
-        header_threat.addStretch()
+        threat_top_row.addWidget(lbl_threat_title)
+        threat_top_row.addStretch()
 
         self.badge_crit = StatusBadge("CRIT: 0", "critical")
         self.badge_high = StatusBadge("HIGH: 0", "high")
         self.badge_med = StatusBadge("MED: 0", "medium")
         self.badge_low = StatusBadge("LOW: 0", "low")
-        header_threat.addWidget(self.badge_crit)
-        header_threat.addWidget(self.badge_high)
-        header_threat.addWidget(self.badge_med)
-        header_threat.addWidget(self.badge_low)
-        threat_layout.addLayout(header_threat)
+        threat_top_row.addWidget(self.badge_crit)
+        threat_top_row.addWidget(self.badge_high)
+        threat_top_row.addWidget(self.badge_med)
+        threat_top_row.addWidget(self.badge_low)
+        threat_layout.addLayout(threat_top_row)
 
-        # 5 nhóm hành vi chính
+        # 5 nhóm hành vi rủi ro
         self.bar_pii = BehaviorBar("PII Exposure", "🛡️", "#EF4444")
-        self.bar_usb = BehaviorBar("USB Removable Activity", "🔌", "#F59E0B")
-        self.bar_proc = BehaviorBar("Suspicious Ingress", "⚙️", "#3B82F6")
-        self.bar_ransom = BehaviorBar("Bulk Mod / Ransomware", "🛑", "#EC4899")
-        self.bar_ueba = BehaviorBar("UEBA Anomaly Detection", "🧠", "#8B5CF6")
+        self.bar_usb = BehaviorBar("USB Activity", "🔌", "#F59E0B")
+        self.bar_proc = BehaviorBar("Suspicious Process", "⚙️", "#3B82F6")
+        self.bar_ransom = BehaviorBar("Bulk Modification", "🛑", "#EC4899")
+        self.bar_ueba = BehaviorBar("UEBA Anomaly", "🧠", "#8B5CF6")
 
         threat_layout.addWidget(self.bar_pii)
         threat_layout.addWidget(self.bar_usb)
         threat_layout.addWidget(self.bar_proc)
         threat_layout.addWidget(self.bar_ransom)
         threat_layout.addWidget(self.bar_ueba)
-        threat_layout.addStretch()
+
+        # Top loại dữ liệu PII bị phát hiện
+        top_pii_box = QHBoxLayout()
+        top_pii_box.setSpacing(6)
+        lbl_pii_head = QLabel("Top PII phát hiện:")
+        lbl_pii_head.setStyleSheet(f"font-size: 11px; color: {TEXT_MUTED}; font-weight: 600;")
+        top_pii_box.addWidget(lbl_pii_head)
+
+        self.lbl_top_pii_tags = QLabel("Chưa phát hiện dữ liệu nhạy cảm")
+        self.lbl_top_pii_tags.setStyleSheet(f"font-size: 11px; color: {ACCENT};")
+        top_pii_box.addWidget(self.lbl_top_pii_tags)
+        top_pii_box.addStretch()
+        threat_layout.addLayout(top_pii_box)
+
         middle_layout.addWidget(threat_card, stretch=5)
 
-        # --- BỘ PHẬN D: Trạng thái các thành phần bảo vệ & Tài nguyên ---
+        # --- PROTECTION HEALTH (TÌNH TRẠNG THÀNH PHẦN BẢO VỆ) ---
         health_card = QFrame()
         health_card.setObjectName("Card")
-        health_card.setStyleSheet(f"""
-            QFrame#Card {{
-                background-color: {BG_SURFACE};
-                border: 1px solid {BORDER};
-                border-radius: 8px;
-            }}
-        """)
+        health_card.setStyleSheet(f"QFrame#Card {{ background-color: {BG_SURFACE}; border: 1px solid {BORDER}; border-radius: 8px; }}")
         health_layout = QVBoxLayout(health_card)
-        health_layout.setContentsMargins(18, 14, 18, 14)
-        health_layout.setSpacing(10)
+        health_layout.setContentsMargins(16, 12, 16, 12)
+        health_layout.setSpacing(8)
 
-        lbl_health_title = QLabel("TÌNH TRẠNG THÀNH PHẦN BẢO VỆ (PROTECTION HEALTH)")
+        lbl_health_title = QLabel("TÌNH TRẠNG CẢM BIẾN (PROTECTION HEALTH)")
         lbl_health_title.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXT_PRIMARY};")
         health_layout.addWidget(lbl_health_title)
 
         grid_modules = QGridLayout()
-        grid_modules.setHorizontalSpacing(16)
-        grid_modules.setVerticalSpacing(8)
+        grid_modules.setHorizontalSpacing(14)
+        grid_modules.setVerticalSpacing(6)
 
         self.mod_fw = StatusBadge("CHỜ...", "neutral")
         self.mod_pm = StatusBadge("CHỜ...", "neutral")
         self.mod_usb = StatusBadge("CHỜ...", "neutral")
-        self.mod_pii = StatusBadge("11 LOẠI", "safe")
+        self.mod_pii = StatusBadge("11 MẪU", "safe")
         self.mod_ueba = StatusBadge("CHỜ...", "neutral")
-        self.mod_ollama = StatusBadge("OFFLINE", "warning")
+        self.mod_ollama = StatusBadge("OFFLINE", "neutral")
+
+        self.lbl_fw_note = QLabel("Khởi tạo...")
+        self.lbl_pm_note = QLabel("Khởi tạo...")
+        self.lbl_usb_note = QLabel("Khởi tạo...")
+        self.lbl_pii_note = QLabel("Đầy đủ")
+        self.lbl_ueba_note = QLabel("Khởi tạo...")
+        self.lbl_ollama_note = QLabel("Cục bộ")
+
+        for lbl in (self.lbl_fw_note, self.lbl_pm_note, self.lbl_usb_note, self.lbl_pii_note, self.lbl_ueba_note, self.lbl_ollama_note):
+            lbl.setStyleSheet(f"font-size: 10px; color: {TEXT_MUTED};")
 
         modules_def = [
-            ("📁 Giám sát tệp (Watchdog)", self.mod_fw, 0, 0),
-            ("⚙️ Giám sát tiến trình (psutil)", self.mod_pm, 0, 1),
-            ("💾 Cảm biến ngoại vi (USB Win32)", self.mod_usb, 1, 0),
-            ("🔍 Nhận diện dữ liệu PII/Secret", self.mod_pii, 1, 1),
-            ("🧠 UEBA Anomaly (Isolation Forest)", self.mod_ueba, 2, 0),
-            ("🤖 Trợ lý an ninh AI (Ollama Local)", self.mod_ollama, 2, 1),
+            ("📁 Giám sát tệp (Watchdog)", self.mod_fw, self.lbl_fw_note, 0, 0),
+            ("⚙️ Tiến trình (psutil)", self.mod_pm, self.lbl_pm_note, 0, 1),
+            ("💾 Ngoại vi (USB Win32)", self.mod_usb, self.lbl_usb_note, 1, 0),
+            ("🔍 Nhận diện PII/Secret", self.mod_pii, self.lbl_pii_note, 1, 1),
+            ("🧠 UEBA (Isolation Forest)", self.mod_ueba, self.lbl_ueba_note, 2, 0),
+            ("🤖 Trí tuệ AI (Ollama Local)", self.mod_ollama, self.lbl_ollama_note, 2, 1),
         ]
 
-        for name, badge_widget, r, c in modules_def:
+        for name, badge_widget, note_widget, r, c in modules_def:
+            cell = QVBoxLayout()
+            cell.setSpacing(2)
             row_box = QHBoxLayout()
             lbl = QLabel(name)
             lbl.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 500;")
             row_box.addWidget(lbl)
             row_box.addStretch()
             row_box.addWidget(badge_widget)
-            grid_modules.addLayout(row_box, r, c)
+            cell.addLayout(row_box)
+            cell.addWidget(note_widget)
+            grid_modules.addLayout(cell, r, c)
 
         health_layout.addLayout(grid_modules)
         health_layout.addStretch()
 
-        # Thanh tài nguyên hệ thống (CPU/RAM/SQLite)
-        res_frame = QFrame()
-        res_frame.setStyleSheet("background-color: #0E1726; border-radius: 4px; padding: 4px;")
-        res_layout = QHBoxLayout(res_frame)
-        res_layout.setContentsMargins(8, 4, 8, 4)
-
-        self.lbl_sys_res = QLabel("🖥️ CPU: --%  |  💾 RAM: --%  |  🗄️ SQLite: WAL Ready")
-        self.lbl_sys_res.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
-        res_layout.addWidget(self.lbl_sys_res)
-        health_layout.addWidget(res_frame)
+        # Tài nguyên hệ thống (CPU, RAM, WAL)
+        res_row = QHBoxLayout()
+        res_row.setSpacing(12)
+        self.lbl_cpu = QLabel("CPU: 0.0%")
+        self.lbl_ram = QLabel("RAM: 0 MB")
+        self.lbl_db = QLabel("SQLite: WAL")
+        for l in (self.lbl_cpu, self.lbl_ram, self.lbl_db):
+            l.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10.5px; font-family: monospace;")
+            res_row.addWidget(l)
+        res_row.addStretch()
+        health_layout.addLayout(res_row)
 
         middle_layout.addWidget(health_card, stretch=5)
         main_layout.addLayout(middle_layout)
 
         # =========================================================================
-        # KHU VỰC C: DANH SÁCH CẢNH BÁO MỚI NHẤT (RECENT ALERTS TABLE)
+        # 4. KHU VỰC C: DANH SÁCH CẢNH BÁO GẦN NHẤT (RECENT ALERTS)
         # =========================================================================
         table_card = QFrame()
         table_card.setObjectName("Card")
-        table_card.setStyleSheet(f"""
-            QFrame#Card {{
-                background-color: {BG_SURFACE};
-                border: 1px solid {BORDER};
-                border-radius: 8px;
-            }}
-        """)
+        table_card.setStyleSheet(f"QFrame#Card {{ background-color: {BG_SURFACE}; border: 1px solid {BORDER}; border-radius: 8px; }}")
         table_layout = QVBoxLayout(table_card)
-        table_layout.setContentsMargins(18, 14, 18, 14)
-        table_layout.setSpacing(10)
+        table_layout.setContentsMargins(16, 12, 16, 12)
+        table_layout.setSpacing(8)
 
-        header_box = QHBoxLayout()
-        lbl_table = QLabel("CẢNH BÁO AN NINH GẦN NHẤT (REAL-TIME ALERTS)")
-        lbl_table.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXT_PRIMARY};")
-        header_box.addWidget(lbl_table)
-        header_box.addStretch()
-        table_layout.addLayout(header_box)
+        lbl_tbl_title = QLabel("CẢNH BÁO & SỰ CỐ MỚI NHẤT (REAL-TIME ALERTS LOG)")
+        lbl_tbl_title.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {TEXT_PRIMARY};")
+        table_layout.addWidget(lbl_tbl_title)
 
         self.table_alerts = QTableWidget()
         self.table_alerts.setColumnCount(6)
         self.table_alerts.setHorizontalHeaderLabels([
-            "Thời gian", "Mức độ", "Điểm rủi ro", "Quy tắc vi phạm", "Tệp / Tiến trình mục tiêu", "Tiêu đề sự cố"
+            "Thời gian", "Mức độ", "Điểm rủi ro", "Luật vi phạm", "Đối tượng tác động", "Trạng thái"
         ])
         self.table_alerts.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.table_alerts.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
         self.table_alerts.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.table_alerts.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        self.table_alerts.horizontalHeader().setSectionResizeMode(4, QHeaderView.Interactive)
-        self.table_alerts.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
-        self.table_alerts.setColumnWidth(4, 240)
+        self.table_alerts.horizontalHeader().setSectionResizeMode(3, QHeaderView.Interactive)
+        self.table_alerts.horizontalHeader().setSectionResizeMode(4, QHeaderView.Stretch)
+        self.table_alerts.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        self.table_alerts.setColumnWidth(3, 190)
         self.table_alerts.verticalHeader().setVisible(False)
-        self.table_alerts.setSelectionBehavior(QTableWidget.SelectRows)
-        self.table_alerts.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table_alerts.setAlternatingRowColors(True)
+        self.table_alerts.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table_alerts.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table_alerts.setFixedHeight(180)
 
         table_layout.addWidget(self.table_alerts)
-        main_layout.addWidget(table_card)
+        main_layout.addLayout(table_layout)
 
-    # =========================================================================
-    # LÀM MỚI DỮ LIỆU ĐỊNH KỲ VỚI CƠ CHẾ DIFF-CHECKING (ZERO UI LAG)
-    # =========================================================================
-    def refresh_data(self):
-        """Cập nhật dữ liệu từ nguồn SQLite & Cảm biến thật."""
-        # 1. Trạng thái Agent & Bảo vệ
-        st = self.db.get_agent_status()
-        is_alive = st.get("is_alive", False)
-        if is_alive:
-            self.card_agent.set_value("ACTIVE", "Bảo vệ thời gian thực")
-            self.card_agent.setStyleSheet(f"""
-                QFrame#Card {{
-                    background-color: {BG_SURFACE};
-                    border: 1px solid {BORDER};
-                    border-left: 4px solid {SUCCESS};
-                    border-radius: 8px;
-                }}
-            """)
+        scroll.setWidget(content)
+        outer_layout = QVBoxLayout(self)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.addWidget(scroll)
+
+        self.refresh_data()
+
+    def _on_time_filter_changed(self, btn_id: int):
+        _, w_sec = self.TIME_WINDOWS.get(btn_id, ("24 Giờ", 86400))
+        self._current_window_sec = w_sec
+        self.refresh_data(force=True)
+
+    def set_ollama_status(self, is_ready: bool, model_name: str = "qwen3.5:4b"):
+        if is_ready:
+            self.mod_ollama.set_badge("SẴN SÀNG", "safe")
+            self.lbl_ollama_note.setText(f"Mô hình {model_name} online")
         else:
-            self.card_agent.set_value("STOPPED", "Đã tạm dừng bảo vệ")
-            self.card_agent.setStyleSheet(f"""
-                QFrame#Card {{
-                    background-color: {BG_SURFACE};
-                    border: 1px solid {BORDER};
-                    border-left: 4px solid {CRITICAL};
-                    border-radius: 8px;
-                }}
-            """)
+            self.mod_ollama.set_badge("OFFLINE", "neutral")
+            self.lbl_ollama_note.setText("Dịch vụ chưa phản hồi")
 
-        # 2. Cập nhật KPIs & Cảnh báo trong ngày
-        kpis = self.db.get_kpis()
-        if kpis != self._last_kpis:
-            self.card_files.set_value(f"{kpis.get('total_events', 0):,}")
-            self._last_kpis = dict(kpis)
+    def refresh_data(self, force: bool = False):
+        """Làm mới dữ liệu Dashboard mượt mà, không đơ UI."""
+        # 1. Trạng thái Agent
+        st = self.db.get_agent_status()
+        is_alive = st["is_alive"]
+        if is_alive:
+            self.card_agent.set_value("ACTIVE", "Agent và cảm biến hoạt động", is_active=True, active_color=SUCCESS)
+        else:
+            state_text = st.get("state", "STOPPED").upper()
+            self.card_agent.set_value(state_text, "Bảo vệ đang tạm dừng", is_active=False)
 
-        # 3. Phân tích rủi ro (Threat Analytics)
-        analytics = self.db.get_threat_analytics()
-        if analytics != self._last_threat_analytics:
-            self._last_threat_analytics = dict(analytics)
-            
-            # Cập nhật số liệu thẻ
-            today_count = analytics.get("today_threats", 0)
-            total_count = analytics.get("total_threats", 0)
-            self.card_threats.set_value(str(today_count), f"{total_count} tổng sự cố ghi nhận")
+        # 2. Phân tích rủi ro theo khoảng thời gian
+        analytics = self.db.get_threat_analytics(time_window_sec=self._current_window_sec)
 
-            crit_count = analytics.get("critical_count", 0)
-            high_count = analytics.get("severity_counts", {}).get("high", 0)
-            self.card_critical.set_value(str(crit_count + high_count), f"{crit_count} Critical, {high_count} High")
+        # Cập nhật KPI
+        self.card_threats_today.set_value(f"{analytics['today_threats']}", "Theo dữ liệu thực tế")
+        self.card_events_window.set_value(f"{analytics['events_monitored']:,}", "Trong khoảng thời gian đã chọn")
+        self.card_unresolved.set_value(f"{analytics['unresolved_incidents']}", "Critical và High chưa xử lý")
 
-            # Cập nhật huy hiệu mức độ
-            sev = analytics.get("severity_counts", {})
-            self.badge_crit.set_badge(f"CRIT: {sev.get('critical', 0)}", "critical")
-            self.badge_high.set_badge(f"HIGH: {sev.get('high', 0)}", "high")
-            self.badge_med.set_badge(f"MED: {sev.get('medium', 0)}", "medium")
-            self.badge_low.set_badge(f"LOW: {sev.get('low', 0)}", "low")
+        # Cập nhật Severity Badges
+        sev = analytics["severity_counts"]
+        self.badge_crit.set_badge(f"CRIT: {sev.get('critical', 0)}", "critical")
+        self.badge_high.set_badge(f"HIGH: {sev.get('high', 0)}", "high")
+        self.badge_med.set_badge(f"MED: {sev.get('medium', 0)}", "medium")
+        self.badge_low.set_badge(f"LOW: {sev.get('low', 0)}", "low")
 
-            # Cập nhật thanh phân bổ hành vi
-            behaviors = analytics.get("behavior_counts", {})
-            self.bar_pii.set_data(behaviors.get("PII Exposure", 0), total_count)
-            self.bar_usb.set_data(behaviors.get("USB Activity", 0), total_count)
-            self.bar_proc.set_data(behaviors.get("Suspicious Process", 0), total_count)
-            self.bar_ransom.set_data(behaviors.get("Bulk Modification", 0), total_count)
-            self.bar_ueba.set_data(behaviors.get("UEBA Anomaly", 0), total_count)
+        # Cập nhật Behavior Bars
+        beh = analytics["behavior_counts"]
+        tot = max(1, sum(beh.values()))
+        self.bar_pii.set_data(beh.get("PII Exposure", 0), tot)
+        self.bar_usb.set_data(beh.get("USB Activity", 0), tot)
+        self.bar_proc.set_data(beh.get("Suspicious Process", 0), tot)
+        self.bar_ransom.set_data(beh.get("Bulk Modification", 0), tot)
+        self.bar_ueba.set_data(beh.get("UEBA Anomaly", 0), tot)
 
-        # 4. Kiểm tra trạng thái thực tế các thành phần bảo vệ
-        self._update_protection_health(is_alive)
+        # Top PII Tags
+        top_pii = analytics.get("top_pii", [])
+        if top_pii:
+            tags = " • ".join([f"{name} ({count})" for name, count in top_pii])
+            self.lbl_top_pii_tags.setText(tags)
+        else:
+            self.lbl_top_pii_tags.setText("Không phát hiện dữ liệu nhạy cảm trong kỳ")
 
-        # 5. Cập nhật tài nguyên hệ thống (nhẹ nhàng, không block)
+        # 3. Protection Health chi tiết
+        health = self.db.get_sensor_health_details()
+        fw = health.get("file_watcher", {})
+        pm = health.get("process_monitor", {})
+        usb = health.get("usb_monitor", {})
+        pii = health.get("pii_detector", {})
+        ueba = health.get("ueba_model", {})
+
+        self.mod_fw.set_badge(fw.get("status", "CHỜ..."), fw.get("type", "neutral"))
+        self.lbl_fw_note.setText(fw.get("note", ""))
+
+        self.mod_pm.set_badge(pm.get("status", "CHỜ..."), pm.get("type", "neutral"))
+        self.lbl_pm_note.setText(pm.get("note", ""))
+
+        self.mod_usb.set_badge(usb.get("status", "CHỜ..."), usb.get("type", "neutral"))
+        self.lbl_usb_note.setText(usb.get("note", ""))
+
+        self.mod_pii.set_badge(pii.get("status", "11 MẪU"), pii.get("type", "safe"))
+        self.lbl_pii_note.setText(pii.get("note", ""))
+
+        self.mod_ueba.set_badge(ueba.get("status", "CHỜ..."), ueba.get("type", "neutral"))
+        self.lbl_ueba_note.setText(ueba.get("note", ""))
+
+        # 4. Tài nguyên hệ thống
         try:
-            cpu_val = psutil.cpu_percent(interval=None)
-            mem = psutil.virtual_memory()
-            mem_mb = mem.used // (1024 * 1024)
-            self.lbl_sys_res.setText(f"🖥️ CPU: {cpu_val:.1f}%  |  💾 RAM: {mem.percent}% ({mem_mb:,} MB)  |  🗄️ SQLite: WAL Ready")
-        except Exception:  # noqa: BLE001
+            proc = psutil.Process()
+            cpu_pct = proc.cpu_percent(interval=None)
+            mem_mb = proc.memory_info().rss / (1024 * 1024)
+            self.lbl_cpu.setText(f"CPU: {cpu_pct:.1f}%")
+            self.lbl_ram.setText(f"RAM: {mem_mb:.0f} MB")
+        except Exception:
             pass
 
-        # 6. Cập nhật bảng cảnh báo (chỉ dựng lại khi có alert thay đổi)
+        # 5. Bảng cảnh báo gần nhất
         alerts = self.db.list_alerts(limit=10)
-        current_ids = [(a.get("id"), a.get("status"), a.get("score")) for a in alerts]
-        if current_ids == self._last_alert_ids:
+        curr_ids = [a["id"] for a in alerts]
+        if not force and curr_ids == self._last_alert_ids:
             return
-        self._last_alert_ids = current_ids
+        self._last_alert_ids = curr_ids
 
         self.table_alerts.setRowCount(len(alerts))
         for row, a in enumerate(alerts):
             ts_str = time.strftime("%H:%M:%S", time.localtime(a.get("ts", 0)))
-            sev = a.get("severity", "info").upper()
-            score = str(a.get("score", 0))
-            rule = a.get("rule", "")
-            target = a.get("path") or a.get("process") or "-"
-            title = a.get("title", "")
-
-            # Phân loại hành vi thân thiện
-            behavior_label = rule
-            if rule in ("R01_SENSITIVE_FILE", "R04_ARCHIVE_SENSITIVE"):
-                behavior_label = f"🛡️ PII ({rule})"
-            elif rule in ("R02_USB_PLAIN_SENSITIVE", "R03_MASS_USB_COPY"):
-                behavior_label = f"🔌 USB ({rule})"
-            elif rule in ("R08_SUSPICIOUS_INGRESS",):
-                behavior_label = f"⚙️ Ingress ({rule})"
-            elif rule in ("R05_MASS_ACCESS", "R07_MASS_EXTENSION_CHANGE", "R10_HIGH_ENTROPY_RANSOM"):
-                behavior_label = f"🛑 Ransom ({rule})"
-            elif rule in ("R11_UEBA_ANOMALY",):
-                behavior_label = f"🧠 UEBA ({rule})"
+            sev_str = a.get("severity", "info").upper()
+            score_str = f"{a.get('score', 0)}/100"
+            rule_str = a.get("rule", "")
+            target_str = a.get("path") or a.get("process") or a.get("title") or "-"
+            status_str = "Chờ xử lý" if a.get("status") == "open" else "Đã xử lý"
 
             item_ts = QTableWidgetItem(ts_str)
-            item_score = QTableWidgetItem(f"{score}/100")
-            item_rule = QTableWidgetItem(behavior_label)
-            item_target = QTableWidgetItem(target)
-            item_title = QTableWidgetItem(title)
-
             item_ts.setTextAlignment(Qt.AlignCenter)
+            badge_sev = StatusBadge(sev_str, a.get("severity", "info").lower())
+            item_score = QTableWidgetItem(score_str)
             item_score.setTextAlignment(Qt.AlignCenter)
+            item_rule = QTableWidgetItem(rule_str)
+            item_target = QTableWidgetItem(target_str)
+            item_target.setToolTip(target_str)
+            badge_st = StatusBadge(status_str, "warning" if a.get("status") == "open" else "safe")
 
             self.table_alerts.setItem(row, 0, item_ts)
-
-            # Badge mức độ với màu tương ứng
-            badge = StatusBadge(sev, sev.lower())
-            self.table_alerts.setCellWidget(row, 1, badge)
-
+            self.table_alerts.setCellWidget(row, 1, badge_sev)
             self.table_alerts.setItem(row, 2, item_score)
             self.table_alerts.setItem(row, 3, item_rule)
             self.table_alerts.setItem(row, 4, item_target)
-            self.table_alerts.setItem(row, 5, item_title)
-
-    def set_ollama_status(self, available: bool, model: str):
-        """Cập nhật trạng thái Ollama từ background worker (Zero UI blocking)."""
-        self._ollama_available = available
-        self._ollama_model = model
-        if available:
-            short_name = model.split(":")[0].upper()
-            self.mod_ollama.set_badge(f"KẾT NỐI ({short_name})", "safe")
-        else:
-            self.mod_ollama.set_badge("OFFLINE", "warning")
-
-    def _update_protection_health(self, is_agent_alive: bool):
-        """Kiểm tra thực tế từng module bảo vệ, không tự động xanh ảo."""
-        # Module 1: File Watcher
-        if is_agent_alive:
-            self.mod_fw.set_badge("HOẠT ĐỘNG", "safe")
-        else:
-            self.mod_fw.set_badge("TẠM DỪNG", "stopped")
-
-        # Module 2: Process Monitor
-        if is_agent_alive:
-            self.mod_pm.set_badge("HOẠT ĐỘNG", "safe")
-        else:
-            self.mod_pm.set_badge("TẠM DỪNG", "stopped")
-
-        # Module 3: USB Sensor
-        try:
-            import ctypes
-            if hasattr(ctypes, "windll") and hasattr(ctypes.windll, "kernel32"):
-                self.mod_usb.set_badge("SẴN SÀNG", "safe" if is_agent_alive else "neutral")
-            else:
-                self.mod_usb.set_badge("KHÔNG KHẢ DỤNG", "muted")
-        except Exception:
-            self.mod_usb.set_badge("LỖI DRIVER", "stopped")
-
-        # Module 4: PII Detector
-        self.mod_pii.set_badge("11 LOẠI", "safe")
-
-        # Module 5: UEBA Engine
-        ueba_path = Path("data/ueba_model.joblib")
-        if ueba_path.exists():
-            self.mod_ueba.set_badge("ĐÃ NẠP MODEL", "safe")
-        else:
-            self.mod_ueba.set_badge("CHƯA HUẤN LUYỆN", "warning")
-
-        # Module 6: Ollama / Local AI
-        if getattr(self, "_ollama_available", False):
-            m = getattr(self, "_ollama_model", "qwen3.5:4b").split(":")[0].upper()
-            self.mod_ollama.set_badge(f"KẾT NỐI ({m})", "safe")
-        else:
-            self.mod_ollama.set_badge("OFFLINE", "warning")
+            self.table_alerts.setCellWidget(row, 5, badge_st)
