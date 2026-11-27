@@ -1,206 +1,176 @@
 """Module UEBA (User and Entity Behavior Analytics):
 Phát hiện hành vi bất thường của người dùng bằng mô hình Machine Learning Unsupervised (Isolation Forest).
 
-Kết hợp:
-- Bối cảnh thời gian (Giờ làm việc, ngoài giờ, cuối tuần).
-- Tần suất thao tác tệp trong cửa sổ trượt (File velocity).
-- Tỷ lệ truy cập dữ liệu nhạy cảm (Sensitive touch rate).
-- Độ hỗn loạn dữ liệu (Entropy) và độ đa dạng định dạng tệp (Unique extensions).
+Quy trình hoàn chỉnh:
+Thu thập dữ liệu -> Trích xuất đặc trưng (20 features) -> Xây dựng Baseline cục bộ ->
+Huấn luyện Isolation Forest -> Hiệu chuẩn phân phối điểm (Calibration) -> Kiểm định an toàn.
 """
 import datetime
+import json
+import logging
 import math
 import os
-from collections import deque
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 import joblib
 import numpy as np
-from sklearn.ensemble import IsolationForest
 
-FEATURE_NAMES = [
-    "hour",              # Giờ trong ngày (0.0 - 23.99)
-    "is_off_hours",       # 1 nếu ngoài giờ (trước 7h, sau 19h hoặc cuối tuần), 0 nếu giờ hành chính
-    "file_rate_60s",     # Số thao tác tệp trong 60 giây gần nhất
-    "sens_rate_60s",     # Số tệp nhạy cảm (sens > 0) trong 60 giây gần nhất
-    "avg_entropy",       # Độ hỗn loạn trung bình của các tệp (0.0 - 8.0)
-    "unique_exts",       # Số loại đuôi tệp khác nhau bị tác động
-]
+from .ueba_collector import BehaviorCollector, generate_bootstrap_baseline
+from .ueba_features import FEATURE_NAMES, FEATURE_VERSION, FeatureExtractor
+from .ueba_training import UEBATrainer
 
-
-def _generate_normal_baseline(n_samples=600, seed=2026):
-    """Sinh dữ liệu nền đại diện cho hành vi làm việc bình thường của nhân viên văn phòng."""
-    rng = np.random.default_rng(seed)
-    
-    # Giờ làm việc: 8h - 18h (80% xác suất), 18h - 21h (15%), ngoài giờ rất hiếm (5%)
-    hours = []
-    is_off = []
-    for _ in range(n_samples):
-        r = rng.random()
-        if r < 0.85:
-            h = rng.uniform(8.0, 17.5)
-            off = 0
-        elif r < 0.95:
-            h = rng.uniform(17.5, 20.0)
-            off = 1
-        else:
-            h = rng.choice([rng.uniform(6.0, 8.0), rng.uniform(20.0, 22.0)])
-            off = 1
-        hours.append(h)
-        is_off.append(off)
-        
-    hours = np.array(hours)
-    is_off = np.array(is_off)
-    
-    # Tần suất file bình thường: 1 - 6 file/phút
-    file_rate = rng.poisson(lam=2.5, size=n_samples).clip(1, 10)
-    
-    # Tần suất tệp nhạy cảm bình thường: 0 hoặc 1 file
-    sens_rate = rng.binomial(n=1, p=0.15, size=n_samples)
-    
-    # Entropy bình thường của file văn bản / tài liệu: 3.2 - 5.2
-    avg_entropy = rng.normal(loc=4.2, scale=0.5, size=n_samples).clip(2.5, 6.0)
-    
-    # Số đuôi tệp: 1 - 2 đuôi (docx, xlsx, txt)
-    unique_exts = rng.choice([1, 2, 3], p=[0.7, 0.25, 0.05], size=n_samples)
-    
-    X = np.column_stack([hours, is_off, file_rate, sens_rate, avg_entropy, unique_exts])
-    return X
+log = logging.getLogger("dlp.ueba")
 
 
 class UEBAEngine:
-    def __init__(self, model_path=None):
-        self.window_sec = 60
-        self.events_window = deque()  # (ts, path, ext, sens, entropy)
-        self.model_path = Path(model_path) if model_path else None
+    """Động cơ phát hiện bất thường hành vi người dùng (UEBA Anomaly Engine)."""
+
+    def __init__(self, model_path: Optional[str] = None, metadata_path: Optional[str] = None, window_seconds: int = 60):
+        self.window_sec = window_seconds
+        self.extractor = FeatureExtractor(window_seconds=window_seconds)
+
+        self.model_path = Path(model_path) if model_path else Path("data/ueba_model.joblib")
+        self.metadata_path = Path(metadata_path) if metadata_path else self.model_path.with_name("model_metadata.json")
+
         self.model = None
+        self.metadata = {}
+        self.calibration = {}
         self._init_model()
 
-    def _init_model(self):
-        if self.model_path and self.model_path.exists():
+    def _init_model(self) -> None:
+        """Nạp mô hình đã lưu kèm kiểm tra tính tương thích của Schema đặc trưng (Version Guard)."""
+        if self.model_path.exists() and self.metadata_path.exists():
             try:
-                self.model = joblib.load(self.model_path)
-                return
-            except Exception:
-                pass
-                
-        # Khởi tạo và huấn luyện mô hình nền với Isolation Forest
-        X_train = _generate_normal_baseline()
-        self.model = IsolationForest(
-            n_estimators=100,
-            contamination=0.03,  # Kỳ vọng tỷ lệ bất thường thấp trong dữ liệu nền
-            random_state=2026,
-            n_jobs=-1,
+                meta = json.loads(self.metadata_path.read_text(encoding="utf-8"))
+                saved_ver = meta.get("feature_version")
+                saved_count = meta.get("feature_count", 0)
+
+                # Kiểm tra tương thích chặt chẽ
+                if saved_ver == FEATURE_VERSION and saved_count == len(FEATURE_NAMES):
+                    self.model = joblib.load(str(self.model_path))
+                    self.metadata = meta
+                    self.calibration = meta.get("calibration", {})
+                    log.info("Nạp thành công mô hình UEBA (Version: %s, Schema: %d đặc trưng, Nguồn: %s)",
+                             meta.get("model_version"), saved_count, meta.get("training_source"))
+                    return
+                else:
+                    log.warning(
+                        "Phát hiện Schema đặc trưng không tương thích (Model: %s - %d đặc trưng, Code hiện tại: %s - %d đặc trưng). Tự động huấn luyện lại...",
+                        saved_ver, saved_count, FEATURE_VERSION, len(FEATURE_NAMES)
+                    )
+            except Exception as e:
+                log.warning("Lỗi nạp mô hình UEBA cũ (%s). Tự động tái tạo baseline...", e)
+
+        # Nếu chưa có model hoặc model cũ không tương thích, khởi tạo bootstrap baseline
+        log.info("Khởi tạo và huấn luyện mô hình UEBA mới từ Bootstrap Baseline...")
+        X_boot = generate_bootstrap_baseline(n_samples=1200)
+        trainer = UEBATrainer(n_estimators=150, contamination=0.03, random_state=2026)
+        ok, msg, meta = trainer.train_model(
+            X_boot,
+            model_path=str(self.model_path),
+            metadata_path=str(self.metadata_path),
+            training_source="bootstrap_baseline",
         )
-        self.model.fit(X_train)
+        if ok:
+            self.model = joblib.load(str(self.model_path))
+            self.metadata = meta
+            self.calibration = meta.get("calibration", {})
+        else:
+            raise RuntimeError(f"Không thể khởi tạo mô hình UEBA: {msg}")
+
+    def evaluate_event(self, ev: Dict[str, Any]) -> Tuple[int, bool, List[str]]:
+        """Đánh giá mức độ bất thường của sự kiện dựa trên mô hình phân bố hành vi đã học.
         
-        if self.model_path:
-            self.model_path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                joblib.dump(self.model, self.model_path)
-            except Exception:
-                pass
+        Returns:
+            (score: 0-100, is_anomalous: bool, factors: list[str])
+        """
+        ts = float(ev.get("ts", datetime.datetime.now().timestamp()))
+        x = self.extractor.extract_vector(ts, cur_ev=ev)
 
-    def fit_from_events(self, events: list):
-        """Huấn luyện mô hình Isolation Forest từ dữ liệu sự kiện người dùng thực tế (Local Baseline)."""
-        if len(events) < 50:
-            return False, f"Cần tối thiểu 50 sự kiện thực tế (hiện có {len(events)}) để xây dựng baseline cá nhân hóa"
-
-        sorted_events = sorted(events, key=lambda e: e.get("ts", 0))
-        temp_window = deque()
-        X = []
-        for ev in sorted_events:
-            ts = ev.get("ts", 0)
-            while temp_window and ts - temp_window[0][0] > self.window_sec:
-                temp_window.popleft()
-            ext = os.path.splitext(ev.get("path") or "")[1].lower()
-            sens = ev.get("sensitivity", 0)
-            ent = ev.get("entropy", 4.0)
-            temp_window.append((ts, ev.get("path"), ext, sens, ent))
-
-            file_rate = len(temp_window)
-            sens_rate = sum(1 for e in temp_window if e[3] > 0)
-            avg_ent = sum(e[4] for e in temp_window) / file_rate if file_rate else 4.0
-            unique_exts = len({e[2] for e in temp_window if e[2]})
-
-            dt = datetime.datetime.fromtimestamp(ts)
-            hour = dt.hour + dt.minute / 60.0
-            is_weekend = 1 if dt.weekday() >= 5 else 0
-            is_off_hours = 1 if (dt.hour < 7 or dt.hour >= 19 or is_weekend) else 0
-
-            X.append([hour, is_off_hours, file_rate, sens_rate, avg_ent, unique_exts])
-
-        X_train = np.array(X, dtype=float)
-        self.model = IsolationForest(
-            n_estimators=100,
-            contamination=0.03,
-            random_state=2026,
-            n_jobs=-1
-        )
-        self.model.fit(X_train)
-        if self.model_path:
-            self.model_path.parent.mkdir(parents=True, exist_ok=True)
-            joblib.dump(self.model, self.model_path)
-        return True, f"Đã huấn luyện baseline cá nhân thành công từ {len(X)} sự kiện thực tế"
-
-    def _extract_features(self, ts, cur_ev):
-        """Trích xuất vector đặc trưng tại thời điểm ts."""
-        dt = datetime.datetime.fromtimestamp(ts)
-        hour = dt.hour + dt.minute / 60.0
-        is_weekend = 1 if dt.weekday() >= 5 else 0
-        is_off_hours = 1 if (dt.hour < 7 or dt.hour >= 19 or is_weekend) else 0
-
-        # Làm sạch các sự kiện cũ quá 60s
-        while self.events_window and ts - self.events_window[0][0] > self.window_sec:
-            self.events_window.popleft()
-
-        # Thêm sự kiện hiện tại vào cửa sổ
-        ext = os.path.splitext(cur_ev.get("path") or "")[1].lower()
-        sens = cur_ev.get("sensitivity", 0)
-        ent = cur_ev.get("entropy", 4.0)
-        self.events_window.append((ts, cur_ev.get("path"), ext, sens, ent))
-
-        file_rate = len(self.events_window)
-        sens_rate = sum(1 for e in self.events_window if e[3] > 0)
-        avg_ent = sum(e[4] for e in self.events_window) / file_rate if file_rate else 4.0
-        unique_exts = len({e[2] for e in self.events_window if e[2]})
-
-        x = np.array([hour, is_off_hours, file_rate, sens_rate, avg_ent, unique_exts], dtype=float)
-        return x
-
-    def evaluate_event(self, ev):
-        """Đánh giá sự kiện và trả về (score: 0-100, is_anomalous: bool, factors: list[str])."""
-        ts = ev.get("ts", datetime.datetime.now().timestamp())
-        x = self._extract_features(ts, ev)
-        
-        # decision_function: giá trị càng âm thì càng dị biệt (bất thường)
-        # Điểm bình thường thường dao động từ +0.05 đến +0.25
+        # 1. Dự báo raw decision score từ Isolation Forest
+        # decision_function: giá trị càng âm thì càng bất thường so với phân bố nền
         raw_score = float(self.model.decision_function([x])[0])
-        
-        # Chuẩn hóa về thang điểm rủi ro 0 - 100:
-        # raw_score <= -0.1 -> score ~ 80-100
-        # raw_score >= 0.15 -> score ~ 0-20
-        norm_score = int(np.clip((0.15 - raw_score) * 250, 0, 100))
-        
-        is_anomalous = norm_score >= 60
-        factors = []
-        
-        hour, is_off, file_rate, sens_rate, avg_ent, u_exts = x
 
-        # Bảo vệ tránh báo động giả: Một hành vi đơn lẻ, không nhạy cảm, không đột biến
-        # tốc độ và không có entropy cao thì KHÔNG ĐƯỢC coi là bất thường chỉ vì thời điểm ngoài giờ.
-        if sens_rate == 0 and file_rate <= 3 and avg_ent < 6.8 and u_exts <= 2:
+        # 2. Hiệu chuẩn điểm bất thường theo phân vị thực tế của tập Baseline (Empirical Calibration)
+        p50 = self.calibration.get("p50", 0.12)
+        p05 = self.calibration.get("p05", 0.02)
+        p01 = self.calibration.get("p01", -0.05)
+        p_min = self.calibration.get("min", -0.20)
+        p_max = self.calibration.get("max", 0.25)
+
+        if raw_score >= p50:
+            # Rất bình thường: Điểm rủi ro từ 0 đến 25
+            span = max(0.01, p_max - p50)
+            norm_score = int(25.0 * max(0.0, (p_max - raw_score) / span))
+        elif raw_score >= p05:
+            # Biến động nhẹ: Điểm rủi ro từ 25 đến 55
+            span = max(0.01, p50 - p05)
+            norm_score = int(25.0 + 30.0 * ((p50 - raw_score) / span))
+        elif raw_score >= p01:
+            # Bất thường rõ rệt (dưới 5% baseline): Điểm rủi ro từ 55 đến 80
+            span = max(0.01, p05 - p01)
+            norm_score = int(55.0 + 25.0 * ((p05 - raw_score) / span))
+        else:
+            # Bất thường cực đoan (dưới 1% baseline): Điểm rủi ro từ 80 đến 100
+            span = max(0.01, p01 - p_min)
+            norm_score = int(80.0 + 20.0 * min(1.0, (p01 - raw_score) / span))
+
+        norm_score = int(np.clip(norm_score, 0, 100))
+        is_anomalous = norm_score >= 60
+
+        # 3. Guardrail bảo vệ tránh báo động giả:
+        # UEBA là mô hình học chuỗi hành vi và biến động tần suất (Velocity & Pattern).
+        # Thao tác đơn lẻ trên 1-2 tệp thông thường (không phải USB, không có entropy mã hóa)
+        # do Rule Engine (R01, R04) phụ trách, không cấu thành bất thường chuỗi hành vi.
+        file_rate = x[4]
+        unique_exts = x[10]
+        sens_count = x[11]
+        avg_ent = x[15]
+        high_ent = x[16]
+        usb_writes = x[18]
+
+        if file_rate <= 2 and usb_writes == 0 and high_ent == 0:
+            norm_score = min(norm_score, 45)
+            is_anomalous = False
+        elif sens_count == 0 and file_rate <= 3 and avg_ent < 6.8 and unique_exts <= 2 and usb_writes == 0:
             norm_score = min(norm_score, 35)
             is_anomalous = False
 
-        if is_off:
-            factors.append(f"Hoạt động ngoài giờ hành chính ({hour:.1f}h)")
-        if file_rate >= 12:
-            factors.append(f"Tần suất thao tác tệp đột biến ({int(file_rate)} tệp/60s)")
-        if sens_rate >= 3:
-            factors.append(f"Truy cập nhiều tệp nhạy cảm liên tiếp ({int(sens_rate)} tệp/60s)")
-        if avg_ent >= 7.2:
-            factors.append(f"Độ hỗn loạn byte tệp cao bất thường (Entropy {avg_ent:.2f}/8.0)")
-        if u_exts >= 4:
-            factors.append(f"Tác động lên nhiều định dạng đuôi tệp khác nhau ({int(u_exts)} đuôi)")
+        # 4. Trích xuất các yếu tố giải thích rủi ro có thể kiểm chứng
+        factors = FeatureExtractor.explain_features(x)
 
         return norm_score, is_anomalous, factors
+
+    def fit_from_events(self, events: List[Dict[str, Any]]) -> Tuple[bool, str]:
+        """Huấn luyện lại mô hình từ dữ liệu hành vi thực tế của người dùng đã ghi nhận trong SQLite."""
+        collector = BehaviorCollector(window_seconds=self.window_sec)
+        X = collector.events_to_feature_matrix(events, step_seconds=30)
+        if len(X) < 50:
+            return False, f"Cần tối thiểu 50 mẫu cửa sổ hành vi thực tế (hiện có {len(X)} mẫu) để học baseline cá nhân"
+
+        trainer = UEBATrainer()
+        ok, msg, meta = trainer.train_model(
+            X,
+            model_path=str(self.model_path),
+            metadata_path=str(self.metadata_path),
+            training_source="personalized_events"
+        )
+        if ok:
+            self.model = joblib.load(str(self.model_path))
+            self.metadata = meta
+            self.calibration = meta.get("calibration", {})
+            return True, msg
+        return False, msg
+
+
+_global_ueba_engine: Optional[UEBAEngine] = None
+
+
+def get_ueba_engine(reload: bool = False, model_path: Optional[str] = None) -> UEBAEngine:
+    """Singleton getter cho UEBAEngine."""
+    global _global_ueba_engine
+    if _global_ueba_engine is None or reload:
+        _global_ueba_engine = UEBAEngine(model_path=model_path)
+    return _global_ueba_engine
+

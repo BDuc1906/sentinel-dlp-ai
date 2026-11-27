@@ -31,7 +31,9 @@ from app.theme.palette import (
     TEXT_SECONDARY,
     WARNING,
 )
+from app.ui.components.empty_state import EmptyStateWidget
 from app.ui.components.status_badge import StatusBadge
+from app.ui.components.toast import ToastNotification
 
 ACTION_NAMES_VI = {
     "quarantine": "Cách ly tệp vào Vault an toàn",
@@ -137,6 +139,15 @@ class IncidentCenterPage(QWidget):
         self.table_alerts.itemSelectionChanged.connect(self._on_alert_selected)
 
         left_layout.addWidget(self.table_alerts)
+
+        self.empty_alerts = EmptyStateWidget(
+            icon="🛡️",
+            title="Không có sự cố nào cần xử lý",
+            description="Tất cả cảnh báo đã được giải quyết hoặc chưa ghi nhận hành vi đe dọa trong trạng thái này.",
+        )
+        self.empty_alerts.setVisible(False)
+        left_layout.addWidget(self.empty_alerts)
+
         splitter.addWidget(left_card)
 
         # Right: Detail & Triage Action
@@ -158,24 +169,24 @@ class IncidentCenterPage(QWidget):
         # Action Buttons for current alert
         act_box = QHBoxLayout()
         self.btn_mark_handled = QPushButton("✅ Đã xử lý xong")
+        self.btn_mark_handled.setStyleSheet("background-color: #065F46; color: #34D399;")
         self.btn_mark_handled.clicked.connect(lambda: self._set_alert_status("handled"))
-
-        self.btn_mark_fp = QPushButton("⚠️ Báo động giả")
-        self.btn_mark_fp.clicked.connect(lambda: self._set_alert_status("false_positive"))
 
         self.btn_mark_dismiss = QPushButton("Bỏ qua")
         self.btn_mark_dismiss.clicked.connect(lambda: self._set_alert_status("dismissed"))
 
+        self.btn_mark_fp = QPushButton("Báo động giả (FP)")
+        self.btn_mark_fp.clicked.connect(lambda: self._set_alert_status("false_positive"))
+
         act_box.addWidget(self.btn_mark_handled)
-        act_box.addWidget(self.btn_mark_fp)
         act_box.addWidget(self.btn_mark_dismiss)
+        act_box.addWidget(self.btn_mark_fp)
         right_layout.addLayout(act_box)
 
         splitter.addWidget(right_card)
-        splitter.setSizes([600, 400])
+        splitter.setSizes([500, 480])
 
         layout.addWidget(splitter)
-
         self.refresh_all()
 
     def refresh_all(self):
@@ -183,20 +194,20 @@ class IncidentCenterPage(QWidget):
         self.refresh_alerts()
 
     def refresh_pending(self):
-        actions = self.db.list_pending_actions()
-        self.table_pending.setRowCount(len(actions))
+        pending = self.db.list_pending_actions()
+        self.table_pending.setRowCount(len(pending))
 
-        for row, act in enumerate(actions):
+        for row, act in enumerate(pending):
             aid = str(act.get("id"))
-            ts_str = time.strftime("%H:%M:%S", time.localtime(act.get("ts", 0)))
+            ts = time.strftime("%H:%M:%S", time.localtime(act.get("timestamp", 0)))
             action_code = act.get("action", "")
             action_vi = ACTION_NAMES_VI.get(action_code, action_code)
             target = act.get("target", "-")
-            title = act.get("title", f"Alert #{act.get('alert_id')}")
+            title = act.get("alert_title") or f"Alert #{act.get('alert_id')}"
 
             item_id = QTableWidgetItem(aid)
             item_id.setTextAlignment(Qt.AlignCenter)
-            item_ts = QTableWidgetItem(ts_str)
+            item_ts = QTableWidgetItem(ts)
             item_ts.setTextAlignment(Qt.AlignCenter)
             item_act = QTableWidgetItem(action_vi)
             item_tgt = QTableWidgetItem(target)
@@ -217,7 +228,7 @@ class IncidentCenterPage(QWidget):
 
             btn_ok = QPushButton("Duyệt")
             btn_ok.setCursor(Qt.PointingHandCursor)
-            btn_ok.setStyleSheet("background-color: #065F46; color: #34D399; font-size: 11px; padding: 3px 8px;")
+            btn_ok.setStyleSheet("background-color: #065F46; color: #34D399; font-size: 11px; padding: 3px 8px; font-weight: 600;")
             btn_ok.clicked.connect(lambda _, a_id=act.get("id"), a_data=act: self._approve_action(a_id, a_data))
 
             btn_no = QPushButton("Từ chối")
@@ -232,6 +243,15 @@ class IncidentCenterPage(QWidget):
     def refresh_alerts(self):
         st = self.cb_status.currentData()
         alerts = self.db.list_alerts(status=st, limit=150)
+
+        if not alerts:
+            self.table_alerts.setVisible(False)
+            self.empty_alerts.setVisible(True)
+            self.txt_detail.setHtml("<p style='color: #64748B; text-align: center; margin-top: 50px;'>Chọn một sự cố từ danh sách bên trái để xem phân tích chi tiết.</p>")
+            return
+
+        self.table_alerts.setVisible(True)
+        self.empty_alerts.setVisible(False)
         self.table_alerts.setRowCount(len(alerts))
 
         for row, a in enumerate(alerts):
@@ -304,11 +324,25 @@ class IncidentCenterPage(QWidget):
             dlg = ActionConfirmDialog(action_vi, target, action_data, self)
             if dlg.exec() != ActionConfirmDialog.Accepted:
                 return
-        self.db.approve_action(action_id)
+
+        res = self.db.approve_action(action_id)
+        msg = res.get("msg", "Đã phê duyệt") if isinstance(res, dict) else "Đã phê duyệt"
+        is_ok = res.get("ok", True) if isinstance(res, dict) else True
+
+        toast = ToastNotification(
+            self.window(),
+            "Phê duyệt hành động",
+            msg,
+            "success" if is_ok else "warning"
+        )
+        toast.show_toast()
+
         self.refresh_all()
 
     def _reject_action(self, action_id: int):
         self.db.reject_action(action_id)
+        toast = ToastNotification(self.window(), "Từ chối hành động", f"Đã từ chối hành động can thiệp #{action_id}.", "info")
+        toast.show_toast()
         self.refresh_all()
 
     def _set_alert_status(self, status: str):

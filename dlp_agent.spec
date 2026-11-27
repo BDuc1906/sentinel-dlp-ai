@@ -6,7 +6,7 @@ project_root = Path('.').resolve()
 
 added_files = [
     ('app/theme/dark.qss', 'app/theme'),
-    ('resources/icons/app_icon.png', 'resources/icons'),
+    ('resources', 'resources'),
     ('scripts/ocr_win.ps1', 'scripts'),
     ('config.json', '.'),
 ]

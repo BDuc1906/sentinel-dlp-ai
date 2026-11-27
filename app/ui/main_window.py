@@ -1,6 +1,7 @@
 """MainWindow: Cửa sổ trung tâm kết nối Sidebar, TitleBar và 9 phân hệ chức năng."""
 from pathlib import Path
 from PySide6.QtCore import QTimer, Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -35,7 +36,7 @@ class MainWindow(QMainWindow):
         "Tổng quan hệ thống",
         "Bảo vệ dữ liệu & Quét nhạy cảm",
         "Giám sát hệ thống & Nhật ký sự kiện",
-        "Phát hiện rủi ro & Ma trận luật",
+        "Phát hiện rủi ro & Học máy UEBA",
         "Trợ lý an ninh AI cục bộ (Qwen)",
         "Trung tâm xử lý sự cố (Human-in-the-Loop)",
         "Vùng cách ly an toàn (Quarantine Vault)",
@@ -48,6 +49,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Sentinel DLP AI - Enterprise Data Defense v2.0")
         self.resize(1280, 800)
         self.setMinimumSize(1024, 680)
+
+        # Đặt App Icon
+        icon_path = Path("resources/icons/app_icon.png")
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
 
         # Khởi tạo các services
         self.settings_service = SettingsService(cfg_path)
@@ -67,6 +73,7 @@ class MainWindow(QMainWindow):
         # 1. Sidebar bên trái
         self.sidebar = Sidebar()
         self.sidebar.page_changed.connect(self._switch_page)
+        self.sidebar.about_requested.connect(self._show_about_dialog)
         root_layout.addWidget(self.sidebar)
 
         # 2. Vùng làm việc bên phải (TitleBar + Stacked Pages)
@@ -252,6 +259,12 @@ class MainWindow(QMainWindow):
             self._pages[0].refresh_data()
         elif self.stack.currentIndex() == 5 and self._pages[5] is not None:
             self._pages[5].refresh_pending()
+
+    def _show_about_dialog(self):
+        """Hiển thị hộp thoại giới thiệu sản phẩm và thông số kỹ thuật."""
+        from app.ui.dialogs.about_dialog import AboutDialog
+        dlg = AboutDialog(self)
+        dlg.exec()
 
     def closeEvent(self, event):
         """Khi bấm X, thu nhỏ xuống khay hệ thống thay vì tắt ứng dụng."""
