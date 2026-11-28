@@ -4,6 +4,7 @@ from typing import Optional
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
 
+from app.controllers.incident_controller import IncidentController
 from app.services.database_service import DatabaseService
 from app.ui.components.toast import ToastNotification
 
@@ -15,9 +16,15 @@ from .incident_detail import STATUS_NAMES_VI, IncidentDetailWidget
 class IncidentCenterPage(QWidget):
     """Trang điều hành xử lý sự cố lắp ráp từ các sub-widgets chuyên biệt."""
 
-    def __init__(self, db_service: DatabaseService, parent=None):
+    def __init__(
+        self,
+        db_service: DatabaseService,
+        incident_controller: Optional[IncidentController] = None,
+        parent=None,
+    ):
         super().__init__(parent)
         self.db = db_service
+        self.controller = incident_controller or IncidentController(db_service, parent=self)
         self.current_alert_id: Optional[int] = None
 
         layout = QVBoxLayout(self)
@@ -88,7 +95,7 @@ class IncidentCenterPage(QWidget):
         if dlg.exec() != ActionConfirmDialog.Accepted:
             return
 
-        res = self.db.approve_action(action_id)
+        res = self.controller.approve_action(action_id)
         msg = res.get("msg", "Đã phê duyệt") if isinstance(res, dict) else "Đã phê duyệt"
         is_ok = res.get("ok", True) if isinstance(res, dict) else True
 
@@ -102,7 +109,7 @@ class IncidentCenterPage(QWidget):
         self.refresh_all()
 
     def _reject_action(self, action_id: int):
-        self.db.reject_action(action_id)
+        self.controller.reject_action(action_id)
         toast = ToastNotification(
             self.window(),
             "Từ chối hành động",
@@ -115,6 +122,6 @@ class IncidentCenterPage(QWidget):
     def _set_alert_status(self, status: str):
         if not self.current_alert_id:
             return
-        self.db.update_alert_status(self.current_alert_id, status)
+        self.controller.set_alert_status(self.current_alert_id, status)
         self.refresh_alerts()
         self._on_alert_selected(self.current_alert_id)

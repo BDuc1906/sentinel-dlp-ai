@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.controllers.agent_controller import AgentController
+from app.controllers.incident_controller import IncidentController
 from app.services.database_service import DatabaseService
 from app.services.notification_service import NotificationService
 from app.services.settings_service import SettingsService
@@ -60,6 +61,7 @@ class MainWindow(QMainWindow):
         cfg = self.settings_service.get_config()
         self.db_service = DatabaseService(cfg["db_path"], cfg["quarantine_dir"])
         self.agent_controller = AgentController(project_root=".")
+        self.incident_controller = IncidentController(self.db_service, parent=self)
 
         # Widget chính
         central = QWidget()
@@ -100,7 +102,7 @@ class MainWindow(QMainWindow):
             lambda: SystemMonitorPage(self.db_service),
             lambda: RiskDetectionPage(self.db_service),
             lambda: AssistantPage(self.db_service),
-            lambda: IncidentCenterPage(self.db_service),
+            lambda: IncidentCenterPage(self.db_service, self.incident_controller),
             lambda: QuarantinePage(self.db_service),
             lambda: ReportsPage(self.db_service),
             lambda: SettingsPage(self.settings_service),
