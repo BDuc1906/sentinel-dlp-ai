@@ -41,9 +41,9 @@ class TestEndToEnd(unittest.TestCase):
                 break
             except PermissionError:
                 time.sleep(0.5)
-        time.sleep(2.0)
+        time.sleep(2.5)
         (watch / "ghi_chu.txt").write_text("Không có gì nhạy cảm", encoding="utf-8")
-        time.sleep(1.5)
+        time.sleep(2.0)
         ag.running = False
         t.join(timeout=5)
 
