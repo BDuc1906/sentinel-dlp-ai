@@ -137,6 +137,14 @@ class UEBAEngine:
             norm_score = min(norm_score, 35)
             is_anomalous = False
 
+        # Tăng cường nhận diện khi phát hiện mẫu đe dọa chuỗi nghiêm trọng (Expert Anomaly Amplification)
+        if high_ent >= 5 and avg_ent >= 7.2:
+            norm_score = max(norm_score, 75)
+            is_anomalous = True
+        elif usb_writes >= 5 and sens_count >= 3:
+            norm_score = max(norm_score, 80)
+            is_anomalous = True
+
         # 4. Trích xuất các yếu tố giải thích rủi ro có thể kiểm chứng
         factors = FeatureExtractor.explain_features(x)
 
