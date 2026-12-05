@@ -1,29 +1,24 @@
-"""AIWorker: Vòng lặp Agent cục bộ (OODA Loop) kết hợp Ollama Tool Calling đa công cụ."""
-import json
+"""AIWorker: Luồng nền PySide6 thực thi SecurityAgentOrchestrator với AI Harness và Streaming NDJSON."""
+from typing import Optional
 import urllib.error
-import urllib.request
-from typing import List, Optional
 
 from PySide6.QtCore import QThread, Signal
 
+from ai.agent import SecurityAgentOrchestrator
+from ai.llm import COMPACT_SOC_SYSTEM_PROMPT
 from app.services.agent_tools import AgentTools
 
 
 class AIWorker(QThread):
+    token_received = Signal(str)             # token chunk khi streaming
     tool_called = Signal(str, dict)          # tool_name, arguments
+    metrics_ready = Signal(dict)             # TTFT, latency, tok/s, model, processor
+    proposals_ready = Signal(list)           # các đề xuất HITL chờ duyệt
+    status_changed = Signal(str)             # trạng thái luồng suy luận
     response_ready = Signal(str, list)       # final_answer, tools_used
     error = Signal(str)
 
-    DEFAULT_SYSTEM_PROMPT = (
-        "Bạn là trợ lý an ninh mạng và bảo vệ dữ liệu cục bộ (DLP Security Assistant) tích hợp trên Windows. "
-        "Nhiệm vụ của bạn là giải thích các cảnh báo an ninh, phân tích hành vi đáng ngờ (Ransomware, rò rỉ dữ liệu, "
-        "exfiltration qua USB hoặc mạng) và tư vấn phương án khắc phục an toàn cho người dùng bằng tiếng Việt.\n\n"
-        "BẢO VỆ DỮ LIỆU & QUYỀN RIÊNG TƯ:\n"
-        "- Tuyệt đối không rò rỉ dữ liệu cá nhân thô (Raw PII) ra ngoài.\n"
-        "- Sử dụng các công cụ được cung cấp để truy vấn chính xác dữ liệu từ cơ sở dữ liệu SQLite cục bộ "
-        "(chi tiết cảnh báo, thông tin tiến trình qua PID, sự kiện tệp gần đây, tóm tắt rủi ro, báo cáo).\n"
-        "- Trả lời có căn cứ xác thực từ kết quả công cụ, không tự bịa đặt dữ liệu sự cố."
-    )
+    DEFAULT_SYSTEM_PROMPT = COMPACT_SOC_SYSTEM_PROMPT
 
     def __init__(
         self,
@@ -32,7 +27,10 @@ class AIWorker(QThread):
         system_prompt: Optional[str] = None,
         model: str = "qwen3.5:4b",
         base_url: str = "http://localhost:11434",
-        max_turns: int = 3
+        max_turns: int = 4,
+        orchestrator: Optional[SecurityAgentOrchestrator] = None,
+        include_history: bool = True,
+        timeout_sec: float = 60.0,
     ):
         super().__init__()
         self.prompt = prompt
@@ -40,94 +38,68 @@ class AIWorker(QThread):
         self.system_prompt = system_prompt or self.DEFAULT_SYSTEM_PROMPT
         self.model = model
         self.base_url = base_url.rstrip("/")
-        self.max_turns = max_turns
+        self.max_turns = max(1, int(max_turns))
+        self.orchestrator = orchestrator
+        self.include_history = include_history
+        self.timeout_sec = float(timeout_sec)
         self._is_cancelled = False
 
     def cancel(self):
         self._is_cancelled = True
+        if self.orchestrator is not None:
+            self.orchestrator.cancel()
 
-    def _call_ollama(self, messages: List[dict], tools: Optional[List[dict]] = None) -> dict:
-        """Gửi request tới Ollama /api/chat."""
-        url = f"{self.base_url}/api/chat"
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "stream": False,
-            "options": {
-                "temperature": 0.2,
-                "num_predict": 768
-            }
-        }
-        if tools:
-            payload["tools"] = tools
-
-        body = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=body,
-            headers={"Content-Type": "application/json"}
+    def _get_orchestrator(self) -> SecurityAgentOrchestrator:
+        if self.orchestrator is not None:
+            self.orchestrator.llm_client.model = self.model
+            self.orchestrator.llm_client.base_url = self.base_url
+            self.orchestrator.llm_client.timeout_sec = self.timeout_sec
+            return self.orchestrator
+        self.orchestrator = SecurityAgentOrchestrator(
+            agent_tools=self.agent_tools,
+            db_service=getattr(self.agent_tools, "db", None) if self.agent_tools else None,
+            model=self.model,
+            base_url=self.base_url,
+            system_prompt=self.system_prompt,
+            timeout_sec=self.timeout_sec,
+            max_iterations=max(self.max_turns, 4),
         )
-
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            if resp.status == 200:
-                return json.loads(resp.read().decode("utf-8"))
-            raise RuntimeError(f"Ollama trả về mã lỗi HTTP {resp.status}")
+        return self.orchestrator
 
     def run(self):
         try:
-            tools_used = []
-            messages = [
-                {"role": "system", "content": self.system_prompt},
-                {"role": "user", "content": self.prompt}
-            ]
+            self.status_changed.emit("Đang kết nối Local LLM (Streaming)...")
+            orch = self._get_orchestrator()
+            if self._is_cancelled:
+                orch.cancel()
+                return
 
-            tools_def = AgentTools.get_tools_definition() if self.agent_tools else None
+            result = orch.run(
+                prompt=self.prompt,
+                on_token=lambda tok: self.token_received.emit(tok),
+                on_tool=lambda name, args: self.tool_called.emit(name, args),
+                include_history=self.include_history,
+            )
 
-            # Vòng lặp Agent OODA (Quan sát -> Định hướng -> Quyết định -> Hành động)
-            for turn in range(self.max_turns):
-                if self._is_cancelled:
-                    return
+            runtime_info = orch.llm_client.inspect_runtime()
+            metrics = dict(result.metrics or {})
+            metrics["processor"] = runtime_info.get("processor", "unknown")
+            metrics["loaded"] = runtime_info.get("loaded", False)
+            self.metrics_ready.emit(metrics)
 
-                res = self._call_ollama(messages, tools=tools_def if turn == 0 else None)
-                msg = res.get("message", {})
-                tool_calls = msg.get("tool_calls", [])
+            if result.proposals:
+                self.proposals_ready.emit(result.proposals)
 
-                if not tool_calls:
-                    # Model đã đưa ra câu trả lời cuối cùng
-                    answer = msg.get("content", "").strip()
-                    self.response_ready.emit(answer, tools_used)
-                    return
-
-                # Xử lý các tool calls từ model
-                messages.append(msg)
-                for tc in tool_calls:
-                    if self._is_cancelled:
-                        return
-                    fn = tc.get("function", {})
-                    name = fn.get("name")
-                    args = fn.get("arguments", {})
-                    if isinstance(args, str):
-                        try:
-                            args = json.loads(args)
-                        except Exception:
-                            args = {}
-
-                    self.tool_called.emit(name, args)
-                    tools_used.append({"name": name, "args": args})
-
-                    # Thực thi công cụ an toàn
-                    tool_result = self.agent_tools.execute_tool(name, args)
-                    messages.append({
-                        "role": "tool",
-                        "content": json.dumps(tool_result, ensure_ascii=False)
-                    })
-
-            # Nếu vượt quá số vòng lặp tối đa, lấy câu trả lời từ lượt cuối
-            final_res = self._call_ollama(messages, tools=None)
-            final_answer = final_res.get("message", {}).get("content", "").strip()
-            self.response_ready.emit(final_answer, tools_used)
+            self.response_ready.emit(result.answer, result.tools_used)
 
         except urllib.error.URLError as e:
-            self.error.emit(f"Không thể kết nối đến Ollama tại {self.base_url}. Hãy chắc chắn Ollama đang chạy! ({e.reason})")
+            self.error.emit(
+                f"Không thể kết nối đến Ollama tại {self.base_url}. Hãy chắc chắn Ollama đang chạy! ({e.reason})"
+            )
+        except TimeoutError:
+            self.error.emit(
+                f"Quá thời gian chờ phản hồi từ mô hình {self.model} ({int(self.timeout_sec)}s). "
+                "Bạn có thể giảm độ dài câu hỏi hoặc kiểm tra tải CPU/GPU trong `ollama ps`."
+            )
         except Exception as e:
-            self.error.emit(f"Lỗi Agent Loop: {str(e)}")
+            self.error.emit(f"Lỗi AI Agent Harness: {str(e)}")

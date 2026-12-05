@@ -1,0 +1,130 @@
+name: Sentinel DLP AI CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  lint-type-security:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install code quality & security scanners
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ruff mypy bandit pip-audit
+
+      - name: Ruff Lint Check
+        run: |
+          ruff check agent ai shared updater app/services tests
+
+      - name: Mypy Type Check (Core Modules)
+        run: |
+          mypy shared ai/harness agent/detectors.py agent/correlator.py agent/risk_engine.py updater
+
+      - name: Bandit Static Security Scan
+        run: |
+          bandit -r agent ai/harness ai/llm ai/agent updater app/services shared -c pyproject.toml
+
+      - name: Dependency Vulnerability Audit (pip-audit)
+        continue-on-error: true
+        run: |
+          pip-audit
+
+  windows-quality-gates:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONIOENCODING: utf-8
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Gate 1 - Unit & Integration Tests (Strict ResourceWarning)
+        run: |
+          python -W error::ResourceWarning -m unittest discover -s tests -t . -v
+
+      - name: Gate 2 - Independent Real-Format PII (Doc + Entity Span)
+        run: |
+          python -m eval.evaluate_pii_independent
+
+      - name: Gate 3 - 3-Tier Hybrid + Unseen Hold-Out Benchmark
+        run: |
+          python -m eval.benchmark_hybrid
+
+      - name: Gate 4 - AI Harness Deterministic Safety & Eval Gate
+        run: |
+          python -m ai.evaluation.evaluator --mode deterministic
+
+      - name: Gate 5 - Windows Soak Smoke Stability Check
+        run: |
+          python -m eval.soak_test_windows --duration-sec 4
+
+      - name: Upload Evaluation Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-eval-reports
+          path: data/eval/*.md
+
+  windows-build-package:
+    needs: [ lint-type-security, windows-quality-gates ]
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install runtime + PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build Dual Executables via PyInstaller Spec
+        run: |
+          pyinstaller dlp_agent.spec --noconfirm
+          Test-Path dist\SentinelDLP\SentinelDLP.exe
+          Test-Path dist\SentinelDLP\SentinelAgent.exe
+
+      - name: Generate Release Checksums (SHA256SUMS.txt)
+        shell: pwsh
+        run: |
+          $ui = (Get-FileHash dist\SentinelDLP\SentinelDLP.exe -Algorithm SHA256).Hash.ToLower()
+          $ag = (Get-FileHash dist\SentinelDLP\SentinelAgent.exe -Algorithm SHA256).Hash.ToLower()
+          @("$ui  SentinelDLP.exe", "$ag  SentinelAgent.exe") | Out-File -Encoding ascii dist\SentinelDLP\SHA256SUMS.txt
+          Get-Content dist\SentinelDLP\SHA256SUMS.txt
+
+      - name: Upload Packaged Portable Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-dlp-windows-portable
+          path: dist/SentinelDLP

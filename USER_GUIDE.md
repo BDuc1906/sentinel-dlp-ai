@@ -1,5 +1,5 @@
 # SỔ TAY HƯỚNG DẪN SỬ DỤNG (USER GUIDE)
-## Sentinel DLP AI — Enterprise Data Defense v2.0
+## Sentinel DLP AI — Enterprise Data Defense v2.2
 
 Chào mừng bạn đến với **Sentinel DLP AI**, giải pháp phòng thủ dữ liệu cá nhân và phát hiện hành vi rủi ro ứng dụng Trí tuệ Nhân tạo vận hành hoàn toàn cục bộ trên máy tính cá nhân (Endpoint DLP).
 
@@ -8,13 +8,14 @@ Chào mừng bạn đến với **Sentinel DLP AI**, giải pháp phòng thủ d
 ## 1. Yêu cầu Hệ thống & Chuẩn bị Môi trường
 
 - **Hệ điều hành:** Microsoft Windows 10 hoặc Windows 11 (64-bit).
+- **Python (nếu chạy từ mã nguồn):** Python 3.11+ (CI kiểm thử trên Python 3.13; tương thích Python 3.14, giao diện native PySide6).
 - **Phần cứng khuyến nghị:**
   - CPU: 4 Cores trở lên (Intel Core i5 thế hệ 8 hoặc AMD Ryzen 5 trở lên).
   - RAM: Tối thiểu 8 GB (Khuyến nghị 16 GB nếu chạy song song Local LLM).
   - Dung lượng ổ cứng: Tối thiểu 5 GB trống (để lưu trữ Model Ollama và cơ sở dữ liệu nhật ký SQLite).
 - **Phần mềm phụ trợ:**
   - [Ollama for Windows](https://ollama.com/download) (để chạy mô hình ngôn ngữ lớn cục bộ).
-  - Mô hình đề xuất: `qwen3.5:4b` (nhẹ, nhanh) hoặc `qwen2.5:7b`.
+  - Mô hình đề xuất: `qwen3.5:4b` (hoặc `qwen2.5:1.5b` / `qwen3.5:2b` nếu GPU VRAM ≤ 2 GB để tối ưu tốc độ trả lời).
 
 ---
 
@@ -49,12 +50,12 @@ Nếu bạn đã chạy công cụ đóng gói `build.bat`:
 - **Khu vực D (Nhật ký Sự cố Gần nhất):** Bảng 10 sự cố mới nhất kèm mức độ nguy hiểm và nút điều hướng nhanh.
 
 ### 3.2. Phân hệ 1: Bảo vệ Dữ liệu & Quét Nhạy cảm
-- **Thêm thư mục bảo vệ:** Nhấp nút `➕ Thêm thư mục bảo vệ` để chọn thư mục trên ổ cứng (ví dụ `D:\DuLieuCaNhan`). Cảm biến Watchdog sẽ lập tức theo dõi mọi biến động tệp tin trong thư mục này.
-- **Quét an ninh ngay:** Nhấp nút `🔍 Quét an ninh ngay` để quét toàn diện tất cả tệp tin trong thư mục, tìm kiếm dữ liệu CCCD, thẻ ngân hàng, mã bí mật, đo lường entropy Shannon và thống kê kết quả.
+- **Thêm thư mục bảo vệ & Thư mục loại trừ (`exclude_dirs`):** Nhấp nút `➕ Thêm thư mục bảo vệ` hoặc cấu hình thư mục loại trừ minh bạch (hiển thị trạng thái Watchdog từng thư mục).
+- **Quét an ninh ngay:** Nhấp nút `🔍 Quét an ninh ngay` để quét tệp tin (`.txt`, `.csv`, `.json`, `.docx`, `.xlsx`, `.pdf`, `.zip`, ảnh OCR) tìm CCCD, thẻ ngân hàng, API Key/JWT, DB URI, địa chỉ VN, đo Shannon Entropy và phân loại rõ tệp lỗi/mã hóa/quá lớn.
 
-### 3.3. Phân hệ 2: Giám sát Hệ thống & Sự kiện
-- Theo dõi toàn bộ tiến trình đang thực thi trên Windows, đặc biệt phát hiện các tiến trình không có chứng chỉ hoặc chạy từ thư mục Temp.
-- Xem nhật ký biến động tệp tin chi tiết: Thời gian, Loại thao tác (Tạo, Sửa, Xóa, Đổi tên), Đường dẫn tệp tin và Tiến trình thực hiện.
+### 3.3. Phân hệ 2: Giám sát Hệ thống, Cảm biến & Kiểm toán
+- Hiển thị trạng thái thực tế của FileWatcher, ProcessMonitor, USBMonitor, số lượng sự kiện rơi (`dropped_events`), cảnh báo `AccessDenied` và giới hạn kỹ thuật User-Space.
+- Gồm 2 tab: **Sự kiện cảm biến** và **Kiểm toán AI & HITL** (tra cứu mọi hành động từ `audit_logs`).
 
 ### 3.4. Phân hệ 3: Phát hiện Rủi ro & Học máy UEBA (AI Center)
 Phân hệ trọng tâm thể hiện năng lực Machine Learning của đồ án:
@@ -68,9 +69,9 @@ Phân hệ trọng tâm thể hiện năng lực Machine Learning của đồ á
   - *Ghi chú:* Mọi thao tác huấn luyện đều chạy trên tiến trình nền bất đồng bộ (`UEBAWorker`), kèm thanh tiến trình trực quan và **không bao giờ làm đơ giao diện**.
 - **Ma trận 11 Quy tắc An ninh (R01 - R11):** Bảng tra cứu chi tiết cơ chế phát hiện và số lần kích hoạt thực tế của từng luật.
 
-### 3.5. Phân hệ 4: Trợ lý An ninh AI Cục bộ (Local Qwen Assistant)
-- Giao diện trò chuyện chuyên biệt với mô hình AI cục bộ Qwen.
-- Hỗ trợ phân tích chuyên sâu các sự cố an ninh, giải thích bằng tiếng Việt dễ hiểu, và đề xuất biện pháp xử lý an toàn cho người dùng cuối.
+### 3.5. Phân hệ 4: Trợ lý An ninh AI Cục bộ (Local Qwen + AI Harness)
+- Giao diện trò chuyện Streaming trực tiếp với mô hình Ollama cục bộ (có nút **Dừng**, **Xóa chat**, hiển thị `Model`, `CPU/GPU offload`, `TTFT`, `tok/s`).
+- Được bảo vệ bởi **AI Agent Harness 8 lớp**: chỉ dùng 7 công cụ chỉ đọc + tạo đề xuất `propose_response_action` đưa vào hàng đợi chờ duyệt HITL, tuyệt đối không tự ý xóa/cách ly tệp hay dừng tiến trình.
 
 ### 3.6. Phân hệ 5: Trung tâm Xử lý Sự cố (Human-in-the-Loop)
 - **Hàng đợi Phê duyệt Can thiệp:** Hiển thị các hành động nguy hiểm cần người dùng duyệt (như cách ly tệp tin nghi ngờ hoặc kết thúc tiến trình lạ).

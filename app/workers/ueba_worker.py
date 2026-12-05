@@ -11,6 +11,7 @@ from agent import ueba_training
 from agent.db import Database
 from agent.ueba import get_ueba_engine
 from agent.ueba_collector import BehaviorCollector, generate_bootstrap_baseline
+from shared.paths import get_ueba_paths
 
 
 class UEBAWorker(QThread):
@@ -18,15 +19,16 @@ class UEBAWorker(QThread):
     finished = Signal(dict)
     error = Signal(str)
 
-    def __init__(self, action: str, db_path: str = "data/dlp_agent.db", parent=None):
+    def __init__(self, action: str, db_path: str = "", parent=None):
         super().__init__(parent)
         self.action = action
         self.db_path = db_path
 
     def run(self):
         try:
-            model_path = "data/ueba_model.joblib"
-            meta_path = "data/model_metadata.json"
+            model_p, meta_p = get_ueba_paths()
+            model_path = str(model_p)
+            meta_path = str(meta_p)
 
             if self.action == "bootstrap_train":
                 self.progress.emit(10, "Đang khởi tạo 1200 mẫu hành vi người dùng giả lập...")
@@ -60,7 +62,10 @@ class UEBAWorker(QThread):
             elif self.action == "train_from_db":
                 self.progress.emit(10, "Đang trích xuất sự kiện hành vi thực tế từ cơ sở dữ liệu SQLite...")
                 db = Database(self.db_path)
-                events = db.get_events(limit=5000)
+                try:
+                    events = db.list_events(limit=5000)
+                finally:
+                    db.close_all()
 
                 collector = BehaviorCollector()
                 X = collector.events_to_feature_matrix(events)

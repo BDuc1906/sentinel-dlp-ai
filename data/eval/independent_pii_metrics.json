@@ -1,0 +1,559 @@
+{
+  "total_docs": 26,
+  "per_class": {
+    "cccd": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "tn": 21
+    },
+    "cmnd": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 24
+    },
+    "phone": {
+      "tp": 8,
+      "fp": 0,
+      "fn": 0,
+      "tn": 18
+    },
+    "email": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "tn": 20
+    },
+    "card": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 24
+    },
+    "bank": {
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "tn": 22
+    },
+    "mst": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "tn": 23
+    },
+    "address": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "tn": 20
+    },
+    "api_key": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "tn": 21
+    },
+    "db_uri": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 24
+    },
+    "secret": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "tn": 23
+    },
+    "payroll": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "tn": 24
+    }
+  },
+  "micro": {
+    "tp": 48,
+    "fp": 0,
+    "fn": 0,
+    "tn": 264,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0
+  },
+  "span_level": {
+    "per_class": {
+      "cccd": {
+        "tp": 6,
+        "fp": 0,
+        "fn": 0
+      },
+      "cmnd": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "phone": {
+        "tp": 9,
+        "fp": 0,
+        "fn": 0
+      },
+      "email": {
+        "tp": 7,
+        "fp": 0,
+        "fn": 0
+      },
+      "card": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "bank": {
+        "tp": 5,
+        "fp": 0,
+        "fn": 0
+      },
+      "mst": {
+        "tp": 4,
+        "fp": 0,
+        "fn": 0
+      },
+      "address": {
+        "tp": 7,
+        "fp": 0,
+        "fn": 0
+      },
+      "api_key": {
+        "tp": 8,
+        "fp": 0,
+        "fn": 0
+      },
+      "db_uri": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      },
+      "secret": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0
+      },
+      "payroll": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0
+      }
+    },
+    "tp": 58,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+  },
+  "doc_level": {
+    "confusion_matrix": {
+      "tp": 15,
+      "fp": 0,
+      "fn": 0,
+      "tn": 11
+    },
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0
+  },
+  "error_cases": [],
+  "span_errors": [],
+  "doc_results": [
+    {
+      "file": "pos_01_hop_dong_lao_dong.txt",
+      "extract_status": "ok",
+      "expected": [
+        "address",
+        "bank",
+        "cccd",
+        "email",
+        "phone"
+      ],
+      "predicted": [
+        "address",
+        "bank",
+        "cccd",
+        "email",
+        "phone"
+      ],
+      "gt_entity_count": 5,
+      "pred_entity_count": 5,
+      "sensitivity": 74,
+      "sensitivity_level": "high"
+    },
+    {
+      "file": "pos_02_khach_hang_vip.csv",
+      "extract_status": "ok",
+      "expected": [
+        "address",
+        "card",
+        "cccd",
+        "email",
+        "phone"
+      ],
+      "predicted": [
+        "address",
+        "card",
+        "cccd",
+        "email",
+        "phone"
+      ],
+      "gt_entity_count": 9,
+      "pred_entity_count": 9,
+      "sensitivity": 100,
+      "sensitivity_level": "critical"
+    },
+    {
+      "file": "pos_03_bang_luong_thang11.csv",
+      "extract_status": "ok",
+      "expected": [
+        "bank",
+        "cmnd",
+        "mst",
+        "payroll"
+      ],
+      "predicted": [
+        "bank",
+        "cmnd",
+        "mst",
+        "payroll"
+      ],
+      "gt_entity_count": 7,
+      "pred_entity_count": 7,
+      "sensitivity": 100,
+      "sensitivity_level": "critical"
+    },
+    {
+      "file": "pos_04_backend_prod_config.json",
+      "extract_status": "ok",
+      "expected": [
+        "api_key",
+        "db_uri",
+        "secret"
+      ],
+      "predicted": [
+        "api_key",
+        "db_uri",
+        "secret"
+      ],
+      "gt_entity_count": 4,
+      "pred_entity_count": 4,
+      "sensitivity": 100,
+      "sensitivity_level": "critical"
+    },
+    {
+      "file": "pos_05_ho_so_doanh_nghiep.txt",
+      "extract_status": "ok",
+      "expected": [
+        "address",
+        "email",
+        "mst",
+        "phone"
+      ],
+      "predicted": [
+        "address",
+        "email",
+        "mst",
+        "phone"
+      ],
+      "gt_entity_count": 4,
+      "pred_entity_count": 4,
+      "sensitivity": 39,
+      "sensitivity_level": "medium"
+    },
+    {
+      "file": "pos_06_user_profile_export.json",
+      "extract_status": "ok",
+      "expected": [
+        "address",
+        "bank",
+        "cccd",
+        "email",
+        "phone"
+      ],
+      "predicted": [
+        "address",
+        "bank",
+        "cccd",
+        "email",
+        "phone"
+      ],
+      "gt_entity_count": 5,
+      "pred_entity_count": 5,
+      "sensitivity": 74,
+      "sensitivity_level": "high"
+    },
+    {
+      "file": "pos_07_aws_slack_deploy.env",
+      "extract_status": "ok",
+      "expected": [
+        "api_key",
+        "db_uri",
+        "secret"
+      ],
+      "predicted": [
+        "api_key",
+        "db_uri",
+        "secret"
+      ],
+      "gt_entity_count": 4,
+      "pred_entity_count": 4,
+      "sensitivity": 100,
+      "sensitivity_level": "critical"
+    },
+    {
+      "file": "pos_08_giay_xac_nhan_cmnd.txt",
+      "extract_status": "ok",
+      "expected": [
+        "address",
+        "cmnd",
+        "phone"
+      ],
+      "predicted": [
+        "address",
+        "cmnd",
+        "phone"
+      ],
+      "gt_entity_count": 3,
+      "pred_entity_count": 3,
+      "sensitivity": 45,
+      "sensitivity_level": "medium"
+    },
+    {
+      "file": "pos_09_private_key_note.pem",
+      "extract_status": "ok",
+      "expected": [
+        "secret"
+      ],
+      "predicted": [
+        "secret"
+      ],
+      "gt_entity_count": 1,
+      "pred_entity_count": 1,
+      "sensitivity": 35,
+      "sensitivity_level": "medium"
+    },
+    {
+      "file": "pos_10_tai_chinh_nhan_su.txt",
+      "extract_status": "ok",
+      "expected": [
+        "email",
+        "payroll",
+        "phone"
+      ],
+      "predicted": [
+        "email",
+        "payroll",
+        "phone"
+      ],
+      "gt_entity_count": 3,
+      "pred_entity_count": 3,
+      "sensitivity": 42,
+      "sensitivity_level": "medium"
+    },
+    {
+      "file": "pos_11_card_napas_test.txt",
+      "extract_status": "ok",
+      "expected": [
+        "bank",
+        "card"
+      ],
+      "predicted": [
+        "bank",
+        "card"
+      ],
+      "gt_entity_count": 2,
+      "pred_entity_count": 2,
+      "sensitivity": 55,
+      "sensitivity_level": "high"
+    },
+    {
+      "file": "pos_12_jwt_bearer_log.log",
+      "extract_status": "ok",
+      "expected": [
+        "api_key"
+      ],
+      "predicted": [
+        "api_key"
+      ],
+      "gt_entity_count": 1,
+      "pred_entity_count": 1,
+      "sensitivity": 35,
+      "sensitivity_level": "medium"
+    },
+    {
+      "file": "pos_13_cccd_no_prefix_prose.txt",
+      "extract_status": "ok",
+      "expected": [
+        "cccd",
+        "phone"
+      ],
+      "predicted": [
+        "cccd",
+        "phone"
+      ],
+      "gt_entity_count": 2,
+      "pred_entity_count": 2,
+      "sensitivity": 38,
+      "sensitivity_level": "medium"
+    },
+    {
+      "file": "pos_14_json_nested_secrets.json",
+      "extract_status": "ok",
+      "expected": [
+        "api_key",
+        "email"
+      ],
+      "predicted": [
+        "api_key",
+        "email"
+      ],
+      "gt_entity_count": 3,
+      "pred_entity_count": 3,
+      "sensitivity": 74,
+      "sensitivity_level": "high"
+    },
+    {
+      "file": "pos_15_fn_traps_multiline_and_cccd.txt",
+      "extract_status": "ok",
+      "expected": [
+        "address",
+        "api_key",
+        "cccd",
+        "mst",
+        "phone"
+      ],
+      "predicted": [
+        "address",
+        "api_key",
+        "cccd",
+        "mst",
+        "phone"
+      ],
+      "gt_entity_count": 5,
+      "pred_entity_count": 5,
+      "sensitivity": 100,
+      "sensitivity_level": "critical"
+    },
+    {
+      "file": "neg_01_van_don_logistics.txt",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_02_system_server_log.log",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_03_env_example_placeholders.env",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_04_csv_san_pham_kho.csv",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_05_json_telemetry_metrics.json",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_06_tai_lieu_ky_thuat.md",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_07_hoa_don_ban_le.txt",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_08_uuid_and_hashes.txt",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_09_phong_hop_van_phong.txt",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_10_invalid_cards_and_nums.txt",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    },
+    {
+      "file": "neg_11_false_positive_traps.txt",
+      "extract_status": "ok",
+      "expected": [],
+      "predicted": [],
+      "gt_entity_count": 0,
+      "pred_entity_count": 0,
+      "sensitivity": 0,
+      "sensitivity_level": "low"
+    }
+  ]
+}

@@ -14,7 +14,7 @@ Tuy nhiên, việc đưa mô hình ngôn ngữ lớn (LLM) xuống chạy hoàn 
 ### Luận điểm: Tại sao không thể phó mặc hoàn toàn cho LLM?
 
 * **Rào cản 1: Nút thắt hiệu năng và độ trễ (Latency & Resource Bottleneck):**
-  Trên máy tính cá nhân hoặc máy trạm văn phòng thông thường (không trang bị GPU rời chuyên dụng), một lượt suy luận của mô hình ngôn ngữ nhỏ (SLM như Qwen 4B hay 7B) mất từ 1 đến 15 giây và đẩy mức sử dụng CPU/RAM tăng vọt. Trong khi đó, hệ điều hành phát sinh hàng nghìn sự kiện I/O tệp và tiến trình mỗi phút. Nếu bắt LLM đọc toàn bộ chuỗi sự kiện này ngay trên luồng chính, hệ thống sẽ bị nghẽn (Event Backlog) và ứng dụng sẽ bị treo đơ hoàn toàn.
+  Trên máy tính cá nhân không có GPU VRAM lớn, mô hình như `qwen3.5:4b` (~3.7 GB khi nạp) có thể bị chia tải CPU/GPU khiến quá trình nạp mô hình và sinh câu trả lời kéo dài từ vài giây đến vài chục giây. Trong khi đó, hệ điều hành phát sinh nhiều sự kiện I/O tệp và tiến trình liên tục. Vì vậy không thể đặt LLM trên đường dẫn nóng (Hot Path) phát hiện sự cố; phải tách sang luồng nền bất đồng bộ và dùng **Streaming NDJSON** cho giao diện trò chuyện.
 * **Rào cản 2: Bài toán ảo giác và tính phi tất định (Hallucination & Non-determinism):**
   Bảo mật đòi hỏi tính chính xác và nhất quán 100%. LLM là mô hình xác suất; nếu phó mặc việc ra quyết định cho LLM, hiện tượng "ảo giác" có thể dẫn tới việc phần mềm diệt nhầm tiến trình quan trọng của hệ điều hành (`explorer.exe`, `svchost.exe`) hoặc bỏ lọt hành vi rò rỉ dữ liệu thật.
 * **Rào cản 3: Nguy cơ tấn công tiêm lệnh qua dữ liệu không đáng tin (Prompt Injection):**
@@ -123,19 +123,20 @@ Tuy nhiên, việc đưa mô hình ngôn ngữ lớn (LLM) xuống chạy hoàn 
 - **Hiệu chuẩn Bách phân vị Thực nghiệm (Empirical Percentile Calibration):** Sử dụng các mốc phân vị $p_{50}$ (Trung vị), $p_{05}$ và $p_{01}$ trích xuất từ tập kiểm định bình thường để chuẩn hóa hàm quyết định sang dải điểm $[0, 100]$ mượt mà.
 - **Rào chắn vận tốc (Velocity Guardrail):** Ngăn ngừa kích hoạt UEBA (R11) trên các thao tác đơn lẻ vô hại ($file\_rate \le 2$ không có entropy cao và không có USB), bảo lưu việc đánh giá đơn lẻ cho Rule Engine (R01).
 
-### 3.3.5. Kiến trúc Bất đồng bộ hóa LLM & Deterministic Rule Supremacy
-- **Tách biệt luồng xử lý:** Vòng lặp chính của Agent xử lý sự kiện trong $< 5\text{ ms}$. Khi phát hiện cảnh báo nguy cơ, sự kiện được ghi ngay vào SQLite và gửi thông báo Desktop; đồng thời đẩy sự kiện vào `self._llm_queue`.
-- **Luồng Worker ngầm (`_llm_worker_loop`):** Gọi Ollama Qwen phân tích ngữ cảnh mà không làm chặn tiến trình giám sát.
+### 3.3.5. Kiến trúc AI Agent Harness 8 lớp & Deterministic Rule Supremacy
+- **Tách biệt luồng xử lý:** Vòng lặp chính của Agent xử lý sự kiện qua 3 tầng (`RiskEngine` + `UEBA` + `SequenceCorrelator`) độc lập với LLM. Khi có cảnh báo đủ ngưỡng, bản ghi được ghi ngay vào SQLite (gắn khóa ngoại `event_id`) và thông báo Desktop tức thời; việc làm giàu ngữ cảnh được đẩy vào `_llm_queue` bất đồng bộ.
+- **Lớp kiểm soát AI Agent Harness (`ai/harness/`):** Toàn bộ tương tác với `Ollama` và công cụ phân tích phải đi qua 8 thành phần: (1) `InputValidator` chống Prompt Injection, (2) `ContextManager` giới hạn 4 lượt hội thoại và cô lập bằng chứng `<untrusted_evidence>`, (3) `PolicyEngine` áp dụng Allowlist ở backend, (4) `ToolRegistry` đăng ký 7 công cụ chỉ đọc + `propose_response_action` (chỉ tạo đề xuất `pending` HITL), (5) `ExecutionController` giới hạn vòng lặp, timeout, hủy tác vụ giữa chừng, (6) `SafetyGuard` bảo vệ tiến trình OS, PID của Sentinel và thư mục DB/Vault (kể cả chuẩn hóa đường dẫn ngắn 8.3 trên Windows), (7) `OutputValidator` lọc Raw PII và chặn phát ngôn giả mạo đã xóa file, (8) `HarnessAuditLogger` ghi mọi dấu vết vào `audit_logs`.
 - **Nguyên lý Tối thượng của Luật:**
   $$\text{score}_{\text{final}} = \max\left(\text{alert\_min}, \min\left(100, \text{score}_{\text{rule}} + \Delta_{\text{adjust}}\right)\right)$$
   LLM chỉ có quyền điều chỉnh vi mô $\pm 15$ điểm để giải thích và không bao giờ được phép hạ điểm vi phạm xuống dưới ngưỡng phát hiện hoặc vô hiệu hóa cảnh báo của Luật.
 
 ### 3.3.6. Vùng Cách ly Mật mã Toàn vẹn (SHA-256 Vault) & Human-in-the-Loop
-- **Cách ly tệp:** Đọc và băm khối SHA-256 (64KB chunks), di chuyển tệp vào Vault bí mật với định danh ngẫu nhiên `Timestamp_UUID4_Filename` kèm file `.meta.json`.
-- **Khôi phục an toàn (Anti-Tampering):** Tính lại băm SHA-256 trước khi hoàn trả tệp về vị trí cũ; từ chối khôi phục nếu phát hiện sai lệch băm (nghi ngờ bị mã độc can thiệp).
-- **Phê duyệt Human-in-the-Loop:** Toàn bộ hành động can thiệp (cách ly tệp, dừng tiến trình) bắt buộc phải có sự phê duyệt tường minh của người dùng trên giao diện.
+- **Cách ly tệp hai chiều:** Đọc và băm khối SHA-256 (64KB chunks) trước và sau khi di chuyển vào Vault bí mật (`Timestamp_UUID4_Filename`), ghi metadata an toàn qua tệp tạm `.meta.tmp` + `os.replace`, tự động rollback nếu sai khác hash.
+- **Khôi phục an toàn (Anti-Tampering):** Tính lại mã băm SHA-256 trước và sau khi khôi phục về vị trí cũ; từ chối ghi đè nếu đã tồn tại tệp trùng tên ở đích và ghi nhận mọi thao tác vào bảng `audit_logs`.
+- **Phê duyệt Human-in-the-Loop:** Toàn bộ hành động can thiệp (`quarantine`, `block_process`) phải qua trạng thái `pending -> approved -> executing -> executed -> handled` có sự xác nhận tường minh từ người dùng trên giao diện (có cơ chế khôi phục hành động `executing` bị treo nếu Agent tắt đột ngột).
 
-### 3.3.7. Giao diện Desktop PySide6 Dark SOC (Lazy Loading Architecture)
+### 3.3.7. Giao diện Desktop PySide6 Dark SOC (Lazy Loading & Streaming UX)
 - Thiết kế theo phong cách điều hành an ninh mạng hiện đại (**Dark SOC**): Nền chính `#0B1220`, Sidebar `#111C2E`, Thẻ `#172337`, Màu nhấn Cyan `#22D3EE`.
-- **Lazy Loading:** Chỉ khởi tạo trang Dashboard khi mở ứng dụng; 8 trang chức năng còn lại được khởi tạo theo yêu cầu (on-demand), giúp giảm thời gian khởi động (**Startup Latency**) xuống $< 350\text{ ms}$ và chuyển trang $< 15\text{ ms}$.
-- Hiệu ứng trực quan: Đèn nháy `PulseDot` trạng thái Agent, hiệu ứng đếm số `QVariantAnimation` trên thẻ KPI, đồng hồ đo rủi ro `RiskScoreGauge`, và thông báo nổi `ToastNotification`.
+- **Lazy Loading & Cache giao diện:** Chỉ khởi tạo trang Dashboard khi mở ứng dụng; 8 trang còn lại khởi tạo theo yêu cầu; Dashboard và `SystemMonitorPage` kiểm tra chữ ký dữ liệu DB để tránh vẽ lại biểu đồ/bảng dư thừa khi hệ thống nhàn rỗi.
+- **Tối ưu Chat AI Streaming:** Sử dụng `OllamaClient.chat_stream()` (`stream=True`, `think=False`, `num_ctx=2048`, `keep_alive=10m`) kết hợp nút Dừng (`btn_stop`), hiển thị TTFT, tốc độ token/giây và tình trạng CPU/GPU offload từ `/api/ps`.
+- **Minh bạch giới hạn kỹ thuật:** Phạm vi và điểm mù của cảm biến User-Space được công bố chi tiết tại [SENSOR_LIMITATIONS.md](SENSOR_LIMITATIONS.md) và [THREAT_MODEL.md](THREAT_MODEL.md).

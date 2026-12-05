@@ -41,6 +41,13 @@ def gen_email(r):
            f"{r.choice(['gmail.com', 'outlook.com', 'example.vn'])}"
 
 
+def gen_address(r):
+    streets = ["Nguyễn Trãi", "Lê Lợi", "Trần Hưng Đạo", "Nguyễn Văn Linh", "Cầu Giấy", "Lý Thường Kiệt"]
+    wards = ["Phường Bến Nghé", "Phường Dịch Vọng", "Phường Hải Châu 1", "Phường Thượng Đình"]
+    cities = ["Quận 1, TP. Hồ Chí Minh", "Quận Cầu Giấy, Hà Nội", "Quận Hải Châu, Đà Nẵng"]
+    return f"Số {r.randint(10, 450)} đường {r.choice(streets)}, {r.choice(wards)}, {r.choice(cities)}"
+
+
 def gen_digits(r, n):
     return "".join(str(r.randint(0, 9)) for _ in range(n))
 
@@ -80,6 +87,8 @@ def positive_doc(r, kind):
     if kind == "db_uri":
         pw = "".join(r.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(10))
         return f"{f}\nDATABASE_URL=postgres://admin:{pw}@10.0.0.1:5432/core_db\n", {"db_uri"}
+    if kind == "address":
+        return f"{f}\nĐịa chỉ thường trú: {gen_address(r)}\n", {"address"}
     if kind == "payroll":
         return f"{f}\nBảng thanh toán tiền lương tháng {r.randint(1, 12)}: Lương cơ bản, BHXH và Thực nhận.\n", {"payroll"}
     raise ValueError(kind)

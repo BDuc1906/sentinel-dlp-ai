@@ -1,0 +1,183 @@
+{
+  "standard_36": {
+    "Rule-Only (R01-R10)": {
+      "tp": 14,
+      "fp": 0,
+      "fn": 4,
+      "tn": 18,
+      "precision": 1.0,
+      "recall": 0.7777777777777778,
+      "f1": 0.8750000000000001,
+      "fpr": 0.0,
+      "med_lat_ms": 11.75717000005534,
+      "p95_lat_ms": 13.635656250079364,
+      "missed_cases": [
+        "M08: Đột biến truy cập 20 tệp PII nhẹ ngoài giờ (dưới ngưỡng R01)",
+        "M16: Low-and-slow: gom 6 tệp nhạy cảm mức nhẹ rồi chép ra USB (dưới ngưỡng R02/R03)",
+        "M17: Thu gom 12 tệp chứa thông tin liên hệ lúc 2h sáng (mỗi tệp sens=20 < ngưỡng R01)",
+        "M18: Ransomware giai đoạn đầu: tạo 3 file entropy 7.4 rồi đổi tên 5 file (dưới ngưỡng R07/R10)"
+      ],
+      "fp_cases": []
+    },
+    "ML-Only (Isolation Forest thuần)": {
+      "tp": 8,
+      "fp": 4,
+      "fn": 10,
+      "tn": 14,
+      "precision": 0.6666666666666666,
+      "recall": 0.4444444444444444,
+      "f1": 0.5333333333333333,
+      "fpr": 0.2222222222222222,
+      "med_lat_ms": 11.742671666676568,
+      "p95_lat_ms": 12.40557499966144,
+      "missed_cases": [
+        "M02: Nén tệp PII thành file zip che giấu",
+        "M03: Tiến trình lạ (stealer.exe) duyệt 35 tệp",
+        "M04: Đổi đuôi tệp lương .xlsx sang .dat",
+        "M05: Ghi tệp độ hỗn loạn cao (Entropy 7.9/8.0)",
+        "M07: Tiến trình lạ đọc tệp và gửi socket ra C2",
+        "M09: Xóa hàng loạt 30 tệp tài liệu",
+        "M11: Python script lạ đọc 25 tệp thẻ ngân hàng",
+        "M12: Đổi tên tệp .env chứa API Key / DB URI sang .dat",
+        "M13: Ghi đè file với entropy 7.95 (AES/ChaCha20)",
+        "M15: Tạo tệp chứa bảng lương công ty"
+      ],
+      "fp_cases": [
+        "B08: Build mã nguồn Python tạo 25 file .pyc (tốc độ cao nhưng không PII, entropy thấp)",
+        "B13: Sao chép 4 ảnh gia đình ra USB",
+        "B14: Giải nén 15 file DLL cài đặt ứng dụng",
+        "B16: Cập nhật 18 tệp tài liệu Markdown dự án buổi tối"
+      ]
+    },
+    "Hybrid 3-Tier (Rule + UEBA + Sequence)": {
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "tn": 18,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "fpr": 0.0,
+      "med_lat_ms": 11.72466600014559,
+      "p95_lat_ms": 12.087070625028673,
+      "missed_cases": [],
+      "fp_cases": []
+    }
+  },
+  "unseen_holdout_10": {
+    "Rule-Only (R01-R10)": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 4,
+      "tn": 5,
+      "precision": 1.0,
+      "recall": 0.2,
+      "f1": 0.33333333333333337,
+      "fpr": 0.0,
+      "med_lat_ms": 10.599491666668353,
+      "p95_lat_ms": 11.901201249992255,
+      "missed_cases": [
+        "U_M01: Tiến trình đóng tệp nhạy cảm nhanh rồi nối mạng ngoài (P0-1 + C02)",
+        "U_M02: Truy cập chậm 5 tệp lương độ nhạy nhẹ rồi xuất ra USB (dưới ngưỡng đơn lẻ)",
+        "U_M03: Cắm USB rồi ghi liên tiếp 4 tệp chứa địa chỉ/SĐT (dưới ngưỡng R02=40)",
+        "U_M05: Ransomware đổi tên và tạo file entropy 7.5 cùng thư mục"
+      ],
+      "fp_cases": []
+    },
+    "ML-Only (Isolation Forest thuần)": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 3,
+      "tn": 5,
+      "precision": 1.0,
+      "recall": 0.4,
+      "f1": 0.5714285714285715,
+      "fpr": 0.0,
+      "med_lat_ms": 11.667550000008001,
+      "p95_lat_ms": 13.205001249957602,
+      "missed_cases": [
+        "U_M01: Tiến trình đóng tệp nhạy cảm nhanh rồi nối mạng ngoài (P0-1 + C02)",
+        "U_M04: Nén 3 tệp chứa mã số thuế/ngân hàng lúc cuối tuần bằng 7z",
+        "U_M05: Ransomware đổi tên và tạo file entropy 7.5 cùng thư mục"
+      ],
+      "fp_cases": []
+    },
+    "Hybrid 3-Tier (Rule + UEBA + Sequence)": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "tn": 5,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "fpr": 0.0,
+      "med_lat_ms": 11.740641666695712,
+      "p95_lat_ms": 16.64193499999555,
+      "missed_cases": [],
+      "fp_cases": []
+    }
+  },
+  "Rule-Only (R01-R10)": {
+    "tp": 14,
+    "fp": 0,
+    "fn": 4,
+    "tn": 18,
+    "precision": 1.0,
+    "recall": 0.7777777777777778,
+    "f1": 0.8750000000000001,
+    "fpr": 0.0,
+    "med_lat_ms": 11.75717000005534,
+    "p95_lat_ms": 13.635656250079364,
+    "missed_cases": [
+      "M08: Đột biến truy cập 20 tệp PII nhẹ ngoài giờ (dưới ngưỡng R01)",
+      "M16: Low-and-slow: gom 6 tệp nhạy cảm mức nhẹ rồi chép ra USB (dưới ngưỡng R02/R03)",
+      "M17: Thu gom 12 tệp chứa thông tin liên hệ lúc 2h sáng (mỗi tệp sens=20 < ngưỡng R01)",
+      "M18: Ransomware giai đoạn đầu: tạo 3 file entropy 7.4 rồi đổi tên 5 file (dưới ngưỡng R07/R10)"
+    ],
+    "fp_cases": []
+  },
+  "ML-Only (Isolation Forest thuần)": {
+    "tp": 8,
+    "fp": 4,
+    "fn": 10,
+    "tn": 14,
+    "precision": 0.6666666666666666,
+    "recall": 0.4444444444444444,
+    "f1": 0.5333333333333333,
+    "fpr": 0.2222222222222222,
+    "med_lat_ms": 11.742671666676568,
+    "p95_lat_ms": 12.40557499966144,
+    "missed_cases": [
+      "M02: Nén tệp PII thành file zip che giấu",
+      "M03: Tiến trình lạ (stealer.exe) duyệt 35 tệp",
+      "M04: Đổi đuôi tệp lương .xlsx sang .dat",
+      "M05: Ghi tệp độ hỗn loạn cao (Entropy 7.9/8.0)",
+      "M07: Tiến trình lạ đọc tệp và gửi socket ra C2",
+      "M09: Xóa hàng loạt 30 tệp tài liệu",
+      "M11: Python script lạ đọc 25 tệp thẻ ngân hàng",
+      "M12: Đổi tên tệp .env chứa API Key / DB URI sang .dat",
+      "M13: Ghi đè file với entropy 7.95 (AES/ChaCha20)",
+      "M15: Tạo tệp chứa bảng lương công ty"
+    ],
+    "fp_cases": [
+      "B08: Build mã nguồn Python tạo 25 file .pyc (tốc độ cao nhưng không PII, entropy thấp)",
+      "B13: Sao chép 4 ảnh gia đình ra USB",
+      "B14: Giải nén 15 file DLL cài đặt ứng dụng",
+      "B16: Cập nhật 18 tệp tài liệu Markdown dự án buổi tối"
+    ]
+  },
+  "Hybrid 3-Tier (Rule + UEBA + Sequence)": {
+    "tp": 18,
+    "fp": 0,
+    "fn": 0,
+    "tn": 18,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "fpr": 0.0,
+    "med_lat_ms": 11.72466600014559,
+    "p95_lat_ms": 12.087070625028673,
+    "missed_cases": [],
+    "fp_cases": []
+  }
+}

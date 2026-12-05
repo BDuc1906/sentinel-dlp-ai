@@ -56,7 +56,9 @@ class SettingsPage(QWidget):
         h_layout.addWidget(lbl_t)
         h_layout.addStretch()
 
-        self.btn_save = QPushButton("💾 Lưu toàn bộ cấu hình")
+        self.btn_save = QPushButton("Lưu toàn bộ cấu hình")
+        from app.theme.icons import get_icon
+        self.btn_save.setIcon(get_icon("save", color="#FFFFFF", size=16))
         self.btn_save.setCursor(Qt.PointingHandCursor)
         self.btn_save.setStyleSheet(f"""
             QPushButton {{
@@ -102,7 +104,12 @@ class SettingsPage(QWidget):
             }}
         """)
 
-        # Tab 1: Form trực quan
+        # Tab 1: Form trực quan (có thanh cuộn)
+        tab_scroll = QScrollArea()
+        tab_scroll.setWidgetResizable(True)
+        tab_scroll.setFrameShape(QFrame.NoFrame)
+        tab_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+
         tab_form = QWidget()
         form_layout = QVBoxLayout(tab_form)
         form_layout.setSpacing(16)
@@ -157,15 +164,56 @@ class SettingsPage(QWidget):
         self.chk_startup = QCheckBox("Tự động khởi động cùng Windows khi đăng nhập (Startup with Windows)")
         grid.addWidget(self.chk_startup, 11, 0, 1, 2)
 
-        self.chk_quarantine_auto = QCheckBox("Tự động cách ly tệp khi rủi ro nghiêm trọng (Không hỏi)")
+        self.chk_quarantine_auto = QCheckBox(
+            "Tự động cách ly tệp không hỏi (Đã khóa theo chính sách an toàn HITL)"
+        )
+        self.chk_quarantine_auto.setEnabled(False)
+        self.chk_quarantine_auto.setToolTip(
+            "Mục tiêu an toàn: Mọi hành động cách ly tệp đều bắt buộc con người phê duyệt tại Incident Center."
+        )
         grid.addWidget(self.chk_quarantine_auto, 12, 0, 1, 2)
 
-        self.chk_block_auto = QCheckBox("Tự động chặn tiến trình lạ khi rò rỉ dữ liệu (Không hỏi)")
+        self.chk_block_auto = QCheckBox(
+            "Tự động dừng tiến trình không hỏi (Đã khóa theo chính sách an toàn HITL)"
+        )
+        self.chk_block_auto.setEnabled(False)
+        self.chk_block_auto.setToolTip(
+            "Mục tiêu an toàn: Mọi hành động dừng tiến trình đều bắt buộc con người phê duyệt."
+        )
         grid.addWidget(self.chk_block_auto, 13, 0, 1, 2)
+
+        # Phiên bản & Auto Updater
+        from shared.version import APP_VERSION, DB_SCHEMA_VERSION, DEFAULT_UPDATE_REPO
+        grid.addWidget(QLabel("<b>PHIÊN BẢN & TỰ ĐỘNG CẬP NHẬT (AUTO UPDATER)</b>"), 14, 0, 1, 2)
+
+        ver_row = QHBoxLayout()
+        lbl_ver_info = QLabel(f"Phiên bản hiện tại: <b>{APP_VERSION}</b> (Lược đồ DB v{DB_SCHEMA_VERSION})")
+        lbl_ver_info.setStyleSheet(f"color: {TEXT_PRIMARY};")
+        self.btn_check_update = QPushButton("Kiểm tra cập nhật ngay")
+        self.btn_check_update.setIcon(get_icon("refresh-cw", color="#FFFFFF", size=14))
+        self.btn_check_update.setCursor(Qt.PointingHandCursor)
+        self.btn_check_update.setStyleSheet(
+            f"QPushButton {{ background-color: #0284C7; color: #FFFFFF; border-radius: 6px; padding: 6px 14px; font-weight: 600; }}"
+            "QPushButton:hover { background-color: #0369A1; }"
+        )
+        self.btn_check_update.clicked.connect(self._open_update_dialog)
+        ver_row.addWidget(lbl_ver_info)
+        ver_row.addStretch()
+        ver_row.addWidget(self.btn_check_update)
+        grid.addLayout(ver_row, 15, 0, 1, 2)
+
+        self.chk_auto_update = QCheckBox("Tự động kiểm tra bản cập nhật mới khi khởi động ứng dụng")
+        grid.addWidget(self.chk_auto_update, 16, 0, 1, 2)
+
+        grid.addWidget(QLabel("Kho phát hành GitHub (owner/repo):"), 17, 0)
+        self.txt_update_repo = QLineEdit()
+        self.txt_update_repo.setPlaceholderText(DEFAULT_UPDATE_REPO)
+        grid.addWidget(self.txt_update_repo, 17, 1)
 
         form_layout.addLayout(grid)
         form_layout.addStretch()
-        self.tabs.addTab(tab_form, "Thiết lập cơ bản")
+        tab_scroll.setWidget(tab_form)
+        self.tabs.addTab(tab_scroll, "Thiết lập cơ bản")
 
         # Tab 2: Raw JSON Editor
         tab_json = QWidget()
@@ -187,23 +235,39 @@ class SettingsPage(QWidget):
         self.load_settings()
 
     def load_settings(self):
+        from shared.version import DEFAULT_UPDATE_REPO
+
         cfg = self.settings.get_config()
         th = cfg.get("thresholds", {})
+        ollama_cfg = cfg.get("ollama", {})
+        upd_cfg = cfg.get("updater", {})
 
         self.spin_alert_min.setValue(th.get("alert_min", 40))
         self.spin_sens_min.setValue(th.get("sens_min", 20))
         self.spin_max_mb.setValue(cfg.get("max_file_mb", 20))
         self.spin_poll_sec.setValue(cfg.get("process_poll_sec", 10))
 
-        self.txt_ollama_url.setText(cfg.get("ollama_url", "http://localhost:11434"))
-        self.txt_ollama_model.setText(cfg.get("ollama_model", "qwen3.5:4b"))
+        self.txt_ollama_url.setText(cfg.get("ollama_url") or ollama_cfg.get("url", "http://localhost:11434"))
+        self.txt_ollama_model.setText(cfg.get("ollama_model") or ollama_cfg.get("model", "qwen3.5:4b"))
 
         self.chk_notify.setChecked(cfg.get("notify_desktop", True))
         self.chk_startup.setChecked(self.settings.is_startup_enabled())
-        self.chk_quarantine_auto.setChecked(cfg.get("quarantine_auto", False))
-        self.chk_block_auto.setChecked(cfg.get("block_process_auto", False))
+        self.chk_quarantine_auto.setChecked(False)
+        self.chk_block_auto.setChecked(False)
+
+        self.chk_auto_update.setChecked(upd_cfg.get("auto_check", True))
+        self.txt_update_repo.setText(upd_cfg.get("repo", DEFAULT_UPDATE_REPO))
 
         self.txt_raw_json.setPlainText(self.settings.get_raw_json())
+
+    def _open_update_dialog(self):
+        from app.ui.dialogs.update_dialog import UpdateDialog
+        from shared.version import DEFAULT_UPDATE_REPO
+
+        cfg = self.settings.get_config()
+        repo = self.txt_update_repo.text().strip() or cfg.get("updater", {}).get("repo", DEFAULT_UPDATE_REPO)
+        dlg = UpdateDialog(cfg=cfg, repo=repo, parent=self.window())
+        dlg.exec()
 
     def _save_all(self):
         # Nếu đang ở Tab 2 (JSON editor)
@@ -218,17 +282,28 @@ class SettingsPage(QWidget):
             return
 
         # Nếu đang ở Tab 1 (Form trực quan)
+        from shared.version import DEFAULT_UPDATE_REPO
+
         cfg = self.settings.get_config()
         cfg.setdefault("thresholds", {})
         cfg["thresholds"]["alert_min"] = self.spin_alert_min.value()
         cfg["thresholds"]["sens_min"] = self.spin_sens_min.value()
         cfg["max_file_mb"] = self.spin_max_mb.value()
         cfg["process_poll_sec"] = self.spin_poll_sec.value()
-        cfg["ollama_url"] = self.txt_ollama_url.text().strip()
-        cfg["ollama_model"] = self.txt_ollama_model.text().strip()
+        ollama_url = self.txt_ollama_url.text().strip()
+        ollama_model = self.txt_ollama_model.text().strip()
+        cfg.pop("ollama_url", None)
+        cfg.pop("ollama_model", None)
+        cfg.setdefault("ollama", {})
+        cfg["ollama"]["url"] = ollama_url
+        cfg["ollama"]["model"] = ollama_model
         cfg["notify_desktop"] = self.chk_notify.isChecked()
-        cfg["quarantine_auto"] = self.chk_quarantine_auto.isChecked()
-        cfg["block_process_auto"] = self.chk_block_auto.isChecked()
+        cfg["quarantine_auto"] = False
+        cfg["block_process_auto"] = False
+        cfg.setdefault("updater", {})
+        cfg["updater"]["enabled"] = True
+        cfg["updater"]["auto_check"] = self.chk_auto_update.isChecked()
+        cfg["updater"]["repo"] = self.txt_update_repo.text().strip() or DEFAULT_UPDATE_REPO
 
         try:
             self.settings.save_config(cfg)

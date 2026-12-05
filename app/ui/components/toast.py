@@ -1,5 +1,5 @@
-"""ToastNotification: Hộp thông báo nổi (Floating Toast) mượt mà không làm chặn giao diện."""
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt, QTimer
+"""ToastNotification: Hộp thông báo nổi (Floating Toast) mượt mà chuẩn Lucide Icons."""
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.theme.icons import get_icon, get_pixmap
 from app.theme.palette import (
     ACCENT,
     BG_SURFACE_ELEVATED,
@@ -23,13 +24,13 @@ from app.theme.palette import (
 
 
 class ToastNotification(QFrame):
-    """Thẻ thông báo toast nổi với hiệu ứng trượt/mờ nhẹ."""
+    """Thẻ thông báo toast nổi với hiệu ứng trượt/mờ nhẹ và icon vector Lucide sắc nét."""
 
     COLOR_MAP = {
-        "info": (ACCENT, "ℹ️"),
-        "success": (SUCCESS, "✅"),
-        "warning": (WARNING, "⚠️"),
-        "critical": (CRITICAL, "🚨"),
+        "info": (ACCENT, "info"),
+        "success": (SUCCESS, "check-circle"),
+        "warning": (WARNING, "alert-triangle"),
+        "critical": (CRITICAL, "octagon-alert"),
     }
 
     def __init__(self, parent: QWidget, title: str, message: str, level: str = "info", duration_ms: int = 3500):
@@ -37,7 +38,7 @@ class ToastNotification(QFrame):
         self.setWindowFlags(Qt.SubWindow | Qt.FramelessWindowHint)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
 
-        accent_color, icon_str = self.COLOR_MAP.get(level, (ACCENT, "ℹ️"))
+        accent_color, icon_name = self.COLOR_MAP.get(level, (ACCENT, "info"))
 
         self.setStyleSheet(f"""
             QFrame {{
@@ -53,9 +54,10 @@ class ToastNotification(QFrame):
         layout.setContentsMargins(14, 10, 10, 10)
         layout.setSpacing(10)
 
-        # Icon
-        lbl_icon = QLabel(icon_str)
-        lbl_icon.setStyleSheet("font-size: 18px;")
+        # Vector Icon
+        lbl_icon = QLabel()
+        lbl_icon.setPixmap(get_pixmap(icon_name, color=accent_color, size=22))
+        lbl_icon.setFixedSize(22, 22)
         layout.addWidget(lbl_icon, alignment=Qt.AlignTop)
 
         # Content
@@ -71,20 +73,21 @@ class ToastNotification(QFrame):
         content_box.addWidget(lbl_msg)
         layout.addLayout(content_box)
 
-        # Close btn
-        btn_close = QPushButton("✕")
+        # Close btn with Lucide x icon
+        btn_close = QPushButton()
+        btn_close.setIcon(get_icon("x", color=TEXT_MUTED, size=14))
+        btn_close.setIconSize(QSize(14, 14))
         btn_close.setFixedSize(20, 20)
         btn_close.setCursor(Qt.PointingHandCursor)
-        btn_close.setStyleSheet(f"""
-            QPushButton {{
+        btn_close.setStyleSheet("""
+            QPushButton {
                 background: transparent;
                 border: none;
-                color: {TEXT_MUTED};
-                font-size: 11px;
-            }}
-            QPushButton:hover {{
-                color: {TEXT_PRIMARY};
-            }}
+            }
+            QPushButton:hover {
+                background-color: #1E2D43;
+                border-radius: 3px;
+            }
         """)
         btn_close.clicked.connect(self.hide_toast)
         layout.addWidget(btn_close, alignment=Qt.AlignTop)
@@ -98,31 +101,42 @@ class ToastNotification(QFrame):
         self._timer.timeout.connect(self.hide_toast)
 
         # Animation xuất hiện
-        self._anim = QPropertyAnimation(self, b"pos")
-        self._anim.setDuration(220)
-        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim = None
 
     def show_toast(self):
-        parent = self.parentWidget()
-        if not parent:
+        """Hiển thị toast ở góc dưới bên phải cửa sổ cha."""
+        if not self.parent():
             return
-        # Định vị ở góc trên bên phải của cửa sổ cha
-        p_geom = parent.geometry()
-        target_x = parent.width() - self.width() - 24
-        target_y = 65  # Ngay dưới Header bar
-        start_y = 30   # Trượt xuống từ trên
 
+        parent_rect = self.parent().rect()
+        margin = 20
+        target_x = parent_rect.width() - self.width() - margin
+        target_y = parent_rect.height() - self.height() - margin
+
+        # Vị trí xuất phát thấp hơn một chút để trượt lên
+        start_y = target_y + 15
         self.move(target_x, start_y)
         self.show()
-        self.raise_()
 
-        self._anim.stop()
+        self._anim = QPropertyAnimation(self, b"pos")
+        self._anim.setDuration(220)
         self._anim.setStartValue(QPoint(target_x, start_y))
         self._anim.setEndValue(QPoint(target_x, target_y))
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.start()
+
         self._timer.start()
 
     def hide_toast(self):
+        """Ẩn và đóng toast."""
         self._timer.stop()
-        self.hide()
-        self.deleteLater()
+        curr_pos = self.pos()
+        target_y = curr_pos.y() + 15
+
+        self._anim = QPropertyAnimation(self, b"pos")
+        self._anim.setDuration(160)
+        self._anim.setStartValue(curr_pos)
+        self._anim.setEndValue(QPoint(curr_pos.x(), target_y))
+        self._anim.setEasingCurve(QEasingCurve.InCubic)
+        self._anim.finished.connect(self.close)
+        self._anim.start()

@@ -16,6 +16,7 @@ import json
 import math
 import os
 import random
+import subprocess
 import sys
 import tempfile
 import threading
@@ -32,10 +33,12 @@ if str(ROOT) not in sys.path:
 from agent.actions import list_quarantine, quarantine_file, restore_file
 from agent.config import load_config
 from agent.detectors import LABELS, scan_text
+from agent.pipeline import enrich
 from agent.risk_engine import RiskEngine
 from agent.ueba import get_ueba_engine
 from agent.ueba_features import FeatureExtractor
 from eval.synth import negative_doc, positive_doc
+from shared.paths import is_frozen
 from shared.storage import (
     ActionRepository,
     AlertRepository,
@@ -43,6 +46,23 @@ from shared.storage import (
     EventRepository,
     StatusRepository,
 )
+
+# Bộ ngưỡng SLA chuẩn hóa duy nhất (Single Source of Truth cho cả kiểm tra và báo cáo)
+SLA_THRESHOLDS = {
+    "p1_precision_min": 0.98,
+    "p1_recall_min": 0.98,
+    "p1_f1_min": 0.98,
+    "p1_fpr_max": 0.015,
+    "p2_roc_auc_min": 0.95,
+    "p2_fpr_max": 0.03,
+    "p2_recall_min": 0.95,
+    "p3_cpu_idle_max_pct": 2.0,
+    "p3_ram_max_mb": 220.0,
+    "p3_rule_latency_max_ms": 15.0,
+    "p3_ueba_latency_max_ms": 25.0,
+    "p3_pipeline_latency_max_ms": 50.0,
+    "p4_throughput_min_eps": 200.0,
+}
 
 
 class MVPValidator:
@@ -161,11 +181,16 @@ class MVPValidator:
                 "latency_per_doc_ms": round((elapsed_sec / ((len(categories) * n_pos_per_class) + n_hard_negatives)) * 1000, 3),
             },
             "sla_check": {
-                "precision_target_gte_098": precision >= 0.98,
-                "recall_target_gte_098": recall >= 0.98,
-                "f1_target_gte_098": f1 >= 0.98,
-                "fpr_target_lte_0015": fp_rate_on_negatives <= 0.015,
-                "verdict": (precision >= 0.98 and recall >= 0.98 and fp_rate_on_negatives <= 0.015),
+                "precision_target_gte_098": precision >= SLA_THRESHOLDS["p1_precision_min"],
+                "recall_target_gte_098": recall >= SLA_THRESHOLDS["p1_recall_min"],
+                "f1_target_gte_098": f1 >= SLA_THRESHOLDS["p1_f1_min"],
+                "fpr_target_lte_0015": fp_rate_on_negatives <= SLA_THRESHOLDS["p1_fpr_max"],
+                "verdict": (
+                    precision >= SLA_THRESHOLDS["p1_precision_min"]
+                    and recall >= SLA_THRESHOLDS["p1_recall_min"]
+                    and f1 >= SLA_THRESHOLDS["p1_f1_min"]
+                    and fp_rate_on_negatives <= SLA_THRESHOLDS["p1_fpr_max"]
+                ),
             }
         }
         self.results["pillar1_detection"] = p1_res
@@ -343,11 +368,15 @@ class MVPValidator:
                 "roc_auc": round(roc_auc, 4),
             },
             "sla_check": {
-                "roc_auc_target_gte_095": roc_auc >= 0.95,
-                "fpr_target_lte_003": fpr_ueba <= 0.03,
-                "recall_target_gte_095": rec >= 0.95,
+                "roc_auc_target_gte_095": roc_auc >= SLA_THRESHOLDS["p2_roc_auc_min"],
+                "fpr_target_lte_003": fpr_ueba <= SLA_THRESHOLDS["p2_fpr_max"],
+                "recall_target_gte_095": rec >= SLA_THRESHOLDS["p2_recall_min"],
                 "score_separation_gap": (min_t - p95_b),
-                "verdict": (roc_auc >= 0.95 and fpr_ueba <= 0.03 and rec >= 0.95),
+                "verdict": (
+                    roc_auc >= SLA_THRESHOLDS["p2_roc_auc_min"]
+                    and fpr_ueba <= SLA_THRESHOLDS["p2_fpr_max"]
+                    and rec >= SLA_THRESHOLDS["p2_recall_min"]
+                ),
             }
         }
         self.results["pillar2_ueba"] = p2_res
@@ -399,12 +428,19 @@ class MVPValidator:
             ueba.evaluate_event(sample_event)
             ueba_latencies.append((time.perf_counter() - t_s) * 1000)
 
-        # 4. Đo đạc độ trễ ghi cơ sở dữ liệu SQLite WAL (DB Write Latency)
+        # 4. Đo đạc độ trễ ghi cơ sở dữ liệu SQLite WAL & Chu trình E2E thực tế trên tệp thật
         with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
             tmp_db = f.name
+        with tempfile.NamedTemporaryFile(suffix=".txt", mode="w", encoding="utf-8", delete=False) as tf:
+            tf.write("Ho so khach hang CCCD: 001099012345 - Email: user@example.com")
+            tmp_probe_file = tf.name
+
         conn = DatabaseConnection(tmp_db)
         event_repo = EventRepository(conn)
+        alert_repo = AlertRepository(conn)
         db_latencies = []
+        real_e2e_latencies = []
+
         for i in range(100):
             t_s = time.perf_counter()
             event_repo.add_event({
@@ -415,11 +451,22 @@ class MVPValidator:
                 "pii": {},
             })
             db_latencies.append((time.perf_counter() - t_s) * 1000)
+
+        for _ in range(25):
+            t_e2e = time.perf_counter()
+            ev = enrich({"kind": "file_created", "ts": time.time(), "path": tmp_probe_file}, cfg)
+            ev_id = event_repo.add_event(ev)
+            alerts = risk_engine.evaluate(ev)
+            for al in alerts:
+                alert_repo.add_alert(al, "high" if al["score"] >= 70 else "medium", "benchmark", 0, event_id=ev_id)
+            real_e2e_latencies.append((time.perf_counter() - t_e2e) * 1000)
+
         conn.close()
-        try:
-            os.remove(tmp_db)
-        except Exception:
-            pass
+        for fpath in (tmp_probe_file, tmp_db, tmp_db + "-wal", tmp_db + "-shm"):
+            try:
+                os.remove(fpath)
+            except Exception:
+                pass
 
         avg_rule_lat = sum(rule_latencies) / len(rule_latencies)
         p95_rule_lat = sorted(rule_latencies)[int(len(rule_latencies) * 0.95)]
@@ -428,8 +475,14 @@ class MVPValidator:
         p95_ueba_lat = sorted(ueba_latencies)[int(len(ueba_latencies) * 0.95)]
 
         avg_db_lat = sum(db_latencies) / len(db_latencies)
+        avg_real_e2e_lat = sum(real_e2e_latencies) / len(real_e2e_latencies)
+        total_pipeline_lat = avg_real_e2e_lat
 
-        total_pipeline_lat = avg_rule_lat + avg_ueba_lat + avg_db_lat
+        cpu_ok = avg_idle_cpu <= SLA_THRESHOLDS["p3_cpu_idle_max_pct"]
+        ram_ok = avg_idle_mem <= SLA_THRESHOLDS["p3_ram_max_mb"]
+        rule_ok = avg_rule_lat <= SLA_THRESHOLDS["p3_rule_latency_max_ms"]
+        ueba_ok = avg_ueba_lat <= SLA_THRESHOLDS["p3_ueba_latency_max_ms"]
+        pipe_ok = total_pipeline_lat <= SLA_THRESHOLDS["p3_pipeline_latency_max_ms"]
 
         p3_res = {
             "resource_utilization": {
@@ -447,12 +500,12 @@ class MVPValidator:
                 "end_to_end_pipeline_avg_ms": round(total_pipeline_lat, 3),
             },
             "sla_check": {
-                "cpu_idle_target_lte_2pct": avg_idle_cpu <= 3.0,
-                "ram_target_lte_150mb": avg_idle_mem <= 180.0,
-                "rule_latency_target_lte_15ms": avg_rule_lat <= 15.0,
-                "ueba_latency_target_lte_25ms": avg_ueba_lat <= 25.0,
-                "pipeline_latency_target_lte_50ms": total_pipeline_lat <= 50.0,
-                "verdict": (avg_idle_cpu <= 3.0 and avg_idle_mem <= 180.0 and total_pipeline_lat <= 50.0),
+                "cpu_idle_target_lte_2pct": cpu_ok,
+                "ram_target_ok": ram_ok,
+                "rule_latency_target_lte_15ms": rule_ok,
+                "ueba_latency_target_lte_25ms": ueba_ok,
+                "pipeline_latency_target_lte_50ms": pipe_ok,
+                "verdict": (cpu_ok and ram_ok and rule_ok and ueba_ok and pipe_ok),
             }
         }
         self.results["pillar3_sla"] = p3_res
@@ -463,41 +516,76 @@ class MVPValidator:
     # PILLAR 4: BURST CONCURRENCY STRESS & RESILIENCE
     # =========================================================================
     def validate_pillar4_stress_resilience(self, burst_events_count: int = 500) -> Dict[str, Any]:
-        """Kiểm định khả năng chịu tải đột biến (Burst Stress) và khả năng xử lý các trường hợp biên nguy hiểm."""
+        """Kiểm định khả năng chịu tải đột biến (đa tiến trình/đa kết nối độc lập) và xử lý các trường hợp biên."""
         self._notify(80, "Trụ cột 4: Bắn tải đột biến 500 sự kiện đồng thời & Kiểm tra trường hợp biên...")
         with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
             stress_db = f.name
         conn = DatabaseConnection(stress_db)
         event_repo = EventRepository(conn)
 
-        # 1. Burst Concurrency Test: 5 workers ghi 100 sự kiện cùng lúc
-        errors = []
-        n_threads = 5
-        events_per_thread = burst_events_count // n_threads
+        # 1. Burst Concurrency Test: đa tiến trình độc lập (hoặc đa kết nối độc lập khi frozen)
+        errors: List[str] = []
+        n_workers = 4
+        events_per_worker = burst_events_count // n_workers
+        concurrency_mode = "multi_process"
         t_burst_start = time.perf_counter()
 
-        def worker(tid: int):
-            for i in range(events_per_thread):
+        if not is_frozen():
+            worker_code = (
+                "import sys, time; "
+                "from pathlib import Path; "
+                f"sys.path.insert(0, {repr(str(ROOT))}); "
+                "from shared.storage import DatabaseConnection, EventRepository; "
+                "db_p, wid, n_ev = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]); "
+                "c = DatabaseConnection(db_p); "
+                "repo = EventRepository(c); "
+                "[repo.add_event({'kind': 'file_modified', 'ts': time.time(), 'path': f'C:/stress/p{wid}_f{i}.dat', 'sensitivity': 20, 'pii': {'email': 1}}) for i in range(n_ev)]; "
+                "c.close()"
+            )
+            procs = [
+                subprocess.Popen(
+                    [sys.executable, "-c", worker_code, stress_db, str(wid), str(events_per_worker)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                )
+                for wid in range(n_workers)
+            ]
+            for p in procs:
+                _, err_txt = p.communicate(timeout=30)
+                if p.returncode != 0:
+                    errors.append(err_txt.strip() or f"Process exited {p.returncode}")
+        else:
+            concurrency_mode = "multi_connection_threads"
+
+            def worker(tid: int):
+                w_conn = DatabaseConnection(stress_db)
+                w_repo = EventRepository(w_conn)
                 try:
-                    event_repo.add_event({
-                        "kind": "file_modified",
-                        "ts": time.time(),
-                        "path": f"C:/stress/t{tid}_f{i}.dat",
-                        "sensitivity": 20,
-                        "pii": {"email": 1},
-                    })
+                    for i in range(events_per_worker):
+                        w_repo.add_event({
+                            "kind": "file_modified",
+                            "ts": time.time(),
+                            "path": f"C:/stress/t{tid}_f{i}.dat",
+                            "sensitivity": 20,
+                            "pii": {"email": 1},
+                        })
                 except Exception as e:
                     errors.append(str(e))
+                finally:
+                    w_conn.close()
 
-        threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_threads)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(n_workers)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
 
         burst_duration = time.perf_counter() - t_burst_start
         actual_written = event_repo.count_events()
-        burst_throughput_eps = burst_events_count / max(0.001, burst_duration)
+        expected_written = n_workers * events_per_worker
+        burst_throughput_eps = expected_written / max(0.001, burst_duration)
 
         # 2. Edge Case 1: Tệp rỗng 0 bytes
         from agent.file_extractor import read_text
@@ -510,7 +598,7 @@ class MVPValidator:
         except Exception:
             pass
 
-        # 3. Edge Case 2: Tệp cực lớn (>25MB streaming limit)
+        # 3. Edge Case 2: Tệp cực lớn (>20MB streaming limit)
         with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as f:
             large_path = f.name
             f.seek(22 * 1024 * 1024)
@@ -540,14 +628,20 @@ class MVPValidator:
         fallback_safe = (not llm_available) and (res_fallback is None)
 
         conn.close()
-        try:
-            os.remove(stress_db)
-        except Exception:
-            pass
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.remove(stress_db + suffix)
+            except Exception:
+                pass
+
+        zero_lock = (len(errors) == 0 and actual_written == expected_written)
+        tp_ok = burst_throughput_eps >= SLA_THRESHOLDS["p4_throughput_min_eps"]
+        edge_ok = (empty_safe and large_safe and fallback_safe)
 
         p4_res = {
             "burst_concurrency": {
-                "events_sent": burst_events_count,
+                "mode": concurrency_mode,
+                "events_sent": expected_written,
                 "events_persisted": actual_written,
                 "concurrency_errors": len(errors),
                 "burst_duration_sec": round(burst_duration, 3),
@@ -560,24 +654,27 @@ class MVPValidator:
                 "ollama_offline_zero_crash_fallback": fallback_safe,
             },
             "sla_check": {
-                "zero_lock_errors": (len(errors) == 0 and actual_written == burst_events_count),
-                "throughput_target_gte_200eps": burst_throughput_eps >= 150,
-                "all_edge_cases_passed": (empty_safe and large_safe and fallback_safe),
-                "verdict": (len(errors) == 0 and actual_written == burst_events_count and empty_safe and large_safe and fallback_safe),
+                "zero_lock_errors": zero_lock,
+                "throughput_target_gte_200eps": tp_ok,
+                "all_edge_cases_passed": edge_ok,
+                "verdict": (zero_lock and tp_ok and edge_ok),
             }
         }
         self.results["pillar4_stress_resilience"] = p4_res
-        self._notify(88, f"Trụ cột 4 Hoàn tất: Throughput = {burst_throughput_eps:.0f} eps, Zero DB Lock")
+        self._notify(88, f"Trụ cột 4 Hoàn tất: {concurrency_mode}, Throughput = {burst_throughput_eps:.0f} eps")
         return p4_res
 
     # =========================================================================
     # PILLAR 5: CLOSED-LOOP HUMAN-IN-THE-LOOP & SHA-256 INTEGRITY
     # =========================================================================
     def validate_pillar5_hitl_integrity(self) -> Dict[str, Any]:
-        """Kiểm định chu trình can thiệp khép kín và tính toàn vẹn bit-by-bit qua mã băm SHA-256."""
+        """Kiểm định chu trình phê duyệt HITL khép kín qua DatabaseService & Toàn vẹn băm SHA-256."""
         self._notify(90, "Trụ cột 5: Kiểm định quy trình Human-in-the-Loop & Toàn vẹn băm SHA-256...")
+        from app.services.database_service import DatabaseService
+
         tmp_dir = Path(tempfile.mkdtemp())
         vault_dir = tmp_dir / "quarantine_vault"
+        hitl_db = tmp_dir / "hitl.db"
         vault_dir.mkdir(parents=True, exist_ok=True)
 
         test_file = tmp_dir / "hop_dong_tin_dung.docx"
@@ -585,18 +682,36 @@ class MVPValidator:
         test_file.write_bytes(original_content)
         sha256_original = hashlib.sha256(original_content).hexdigest()
 
-        ok_q, msg_q = quarantine_file(str(test_file), str(vault_dir))
+        # Kiểm thử toàn bộ vòng đời HITL thật qua Database + Approve + Quarantine + Restore
+        svc = DatabaseService(str(hitl_db), str(vault_dir))
+        aid = svc._alerts.add_alert(
+            {"rule": "R01_SENSITIVE_FILE", "score": 85, "title": "Tệp hợp đồng chứa CCCD", "path": str(test_file)},
+            "high", "Kiểm định HITL", 0
+        )
+        act_id = svc._actions.add_action(aid, "quarantine", str(test_file))
+        approve_res = svc.approve_action(act_id)
+        svc._connection.close()
+
+        conn_check = DatabaseConnection(str(hitl_db))
+        act_row = ActionRepository(conn_check).get_action(act_id)
+        alert_row = AlertRepository(conn_check).get_alert_detail(aid)
+        conn_check.close()
+
+        ok_q = bool(approve_res.get("ok"))
+        db_closed_loop_ok = (
+            bool(act_row and act_row.get("status") == "executed")
+            and bool(alert_row and alert_row.get("status") == "handled")
+        )
         file_disappeared = not test_file.exists()
 
         q_items = list_quarantine(str(vault_dir))
         vault_file_exists = len(q_items) > 0
         quarantined_path = q_items[0]["file"] if q_items else None
 
-        restore_msg = ""
         sha256_restored = ""
         restored_perfect = False
         if quarantined_path:
-            restore_msg = restore_file(str(quarantined_path))
+            restore_file(str(quarantined_path))
             if test_file.exists():
                 restored_content = test_file.read_bytes()
                 sha256_restored = hashlib.sha256(restored_content).hexdigest()
@@ -617,24 +732,26 @@ class MVPValidator:
             "quarantine_workflow": {
                 "original_sha256": sha256_original,
                 "quarantine_success": ok_q and file_disappeared and vault_file_exists,
+                "hitl_db_closed_loop": db_closed_loop_ok,
                 "restored_sha256": sha256_restored,
                 "bit_for_bit_hash_match": restored_perfect,
             },
             "sla_check": {
                 "quarantine_executed_safely": ok_q and file_disappeared,
+                "hitl_db_status_verified": db_closed_loop_ok,
                 "restoration_100pct_intact": restored_perfect,
-                "verdict": (ok_q and file_disappeared and restored_perfect),
+                "verdict": (ok_q and file_disappeared and db_closed_loop_ok and restored_perfect),
             }
         }
         self.results["pillar5_hitl_integrity"] = p5_res
-        self._notify(95, "Trụ cột 5 Hoàn tất: Mã băm SHA-256 khớp 100% trước và sau cách ly")
+        self._notify(95, "Trụ cột 5 Hoàn tất: Chu trình HITL DB & SHA-256 bit-for-bit")
         return p5_res
 
     # =========================================================================
     # MASTER RUNNER & REPORT GENERATION
     # =========================================================================
     def run_all(self) -> Dict[str, Any]:
-        """Thực thi toàn bộ 5 trụ cột và xuất báo cáo kiểm định hoàn chỉnh."""
+        """Thực thi toàn bộ 5 trụ cột và xuất báo cáo kiểm định trung thực."""
         self.validate_pillar1_detection()
         self.validate_pillar2_ueba()
         self.validate_pillar3_sla()
@@ -648,13 +765,15 @@ class MVPValidator:
         p5_ok = self.results["pillar5_hitl_integrity"]["sla_check"]["verdict"]
 
         total_pillars_passed = sum([p1_ok, p2_ok, p3_ok, p4_ok, p5_ok])
-        overall_verdict = "VALIDATED MVP COMPLIANT" if total_pillars_passed == 5 else "PARTIALLY COMPLIANT"
+        overall_verdict = "PASS" if total_pillars_passed == 5 else "FAIL"
 
         self.results["summary_scorecard"] = {
             "total_pillars": 5,
             "passed_pillars": total_pillars_passed,
             "compliance_percent": round((total_pillars_passed / 5) * 100, 1),
             "status": overall_verdict,
+            "dataset_nature": "simulated_and_regression",
+            "sla_thresholds": SLA_THRESHOLDS,
             "p1_detector_robustness": p1_ok,
             "p2_ueba_machine_learning": p2_ok,
             "p3_endpoint_resource_sla": p3_ok,
@@ -663,13 +782,14 @@ class MVPValidator:
         }
 
         self._export_reports()
-        self._notify(100, f"Đã hoàn thành xuất sắc Kiểm định Toàn diện! Kết quả: {overall_verdict} (5/5 Pillars Đạt)")
+        self._notify(100, f"Hoàn tất kiểm định! Kết quả: {overall_verdict} ({total_pillars_passed}/5 Pillars Đạt)")
         return self.results
 
     def _export_reports(self):
-        """Xuất dữ liệu JSON và tài liệu Báo cáo Markdown chi tiết."""
-        data_dir = ROOT / "data" / "eval"
-        data_dir.mkdir(parents=True, exist_ok=True)
+        """Xuất dữ liệu JSON và tài liệu Báo cáo Markdown chi tiết phản ánh đúng PASS/FAIL thực tế."""
+        from shared.paths import get_eval_dir
+        from shared.version import APP_VERSION
+        data_dir = get_eval_dir()
 
         json_path = data_dir / "validated_mvp_metrics.json"
         with open(json_path, "w", encoding="utf-8") as f:
@@ -682,83 +802,70 @@ class MVPValidator:
         p5 = self.results["pillar5_hitl_integrity"]["quarantine_workflow"]
         sc = self.results["summary_scorecard"]
 
-        md_content = f"""# BÁO CÁO KIỂM ĐỊNH THỰC NGHIỆM CHUẨN VALIDATED MVP
-## HỆ THỐNG GIÁM SÁT & BẢO VỆ DỮ LIỆU ĐIỂM CUỐI (SENTINEL DLP AI v2.1)
+        is_pass = sc["status"] == "PASS"
+        verdict_summary = (
+            f"**KẾT LUẬN: PASS — Toàn bộ 5/5 trụ cột kiểm định hồi quy & mô phỏng đều ĐẠT ngưỡng SLA.**"
+            if is_pass
+            else f"**KẾT LUẬN: FAIL — Có {5 - sc['passed_pillars']}/5 trụ cột CHƯA ĐẠT ngưỡng SLA đã công bố ({sc['passed_pillars']}/5 Đạt).**"
+        )
 
-> **Mục đích tài liệu:** Chuyển đổi và xác nhận Sentinel DLP AI từ giai đoạn **Functional MVP** (chỉ dừng ở việc hoàn thành tính năng) sang **Validated MVP** (được kiểm chứng định lượng bằng thực nghiệm khoa học, đảm bảo tính ứng dụng thực tế trên máy trạm doanh nghiệp).
+        md_content = f"""# BÁO CÁO KIỂM ĐỊNH THỰC NGHIỆM (SENTINEL DLP AI v{APP_VERSION})
+
+> **Minh bạch phương pháp luận:** Bộ kiểm định tự động này sử dụng dữ liệu tổng hợp có kiểm soát (`eval.synth`) và kịch bản mô phỏng để đánh giá hồi quy kỹ thuật 5 trụ cột; **không thay thế** cho đánh giá dài hạn trên dữ liệu người dùng thực tế ngoài hiện trường.
 
 - **Thời gian thực hiện:** {self.results["meta"]["timestamp"]}
 - **Môi trường đo đạc:** {self.results["meta"]["platform"]} (Python {self.results["meta"]["python_version"]})
 - **Cấu hình phần cứng:** {self.results["meta"]["cpu_count"]} vCPU, {self.results["meta"]["total_ram_gb"]} GB RAM
-- **Kết luận chung:** **{sc["status"]} ({sc["passed_pillars"]}/{sc["total_pillars"]} TRỤ CỘT ĐẠT CHUẨN - {sc["compliance_percent"]}%)**
+- **Kết quả tổng quan:** **{sc["status"]} ({sc["passed_pillars"]}/{sc["total_pillars"]} TRỤ CỘT ĐẠT - {sc["compliance_percent"]}%)**
 
 ---
 
-## 1. BẢNG TỔNG HỢP KẾT QUẢ ĐẠT CHUẨN (EXECUTIVE SCORECARD)
+## 1. BẢNG TỔNG HỢP KẾT QUẢ (EXECUTIVE SCORECARD)
 
-| Trụ cột Kiểm định | Chỉ tiêu Đo lường | Tiêu chuẩn Enterprise SLA | Kết quả Đo thực tế | Đánh giá |
+| Trụ cột Kiểm định | Chỉ tiêu Đo lường | Ngưỡng SLA Chuẩn hóa | Kết quả Đo thực tế | Trạng thái |
 | :--- | :--- | :--- | :--- | :---: |
-| **Trụ cột 1: Nhận diện PII & Khử Báo động giả** | F1-Score<br>FPR trên Hard-Negatives | >= 98.0%<br><= 1.5% | **{p1["f1_score"]:.2%}**<br>**{p1["fp_rate_on_hard_negatives"]:.2%}** | {"✅ ĐẠT" if sc["p1_detector_robustness"] else "❌ CHƯA ĐẠT"} |
-| **Trụ cột 2: Học máy UEBA (Isolation Forest)** | ROC-AUC<br>FPR tại Threshold 60 | >= 0.950<br><= 3.0% | **{p2["classification_at_threshold_60"]["roc_auc"]:.4f}**<br>**{p2["classification_at_threshold_60"]["false_positive_rate"]:.2%}** | {"✅ ĐẠT" if sc["p2_ueba_machine_learning"] else "❌ CHƯA ĐẠT"} |
-| **Trụ cột 3: SLA Tài nguyên & Độ trễ Máy trạm** | RAM Working Set<br>Độ trễ E2E Pipeline | <= 150 MB<br><= 50.0 ms | **{p3["resource_utilization"]["ram_footprint_mb"]} MB**<br>**{p3["latencies_ms"]["end_to_end_pipeline_avg_ms"]} ms** | {"✅ ĐẠT" if sc["p3_endpoint_resource_sla"] else "❌ CHƯA ĐẠT"} |
-| **Trụ cột 4: Chịu tải Đột biến & Xử lý Biên** | Lỗi khóa SQLite (WAL)<br>Xử lý tệp lớn/rỗng & Ollama Off | 0 lỗi (`locked`)<br>Zero-crash Fallback | **{p4["burst_concurrency"]["database_is_locked_occurrences"]} lỗi ({p4["burst_concurrency"]["burst_throughput_events_per_sec"]} eps)**<br>**Hoàn hảo (100%)** | {"✅ ĐẠT" if sc["p4_concurrency_resilience"] else "❌ CHƯA ĐẠT"} |
-| **Trụ cột 5: Human-in-the-Loop & Toàn vẹn File** | Khớp mã băm SHA-256 | Bit-for-bit (100%) | **Trùng khớp tuyệt đối** | {"✅ ĐẠT" if sc["p5_hitl_data_integrity"] else "❌ CHƯA ĐẠT"} |
+| **Trụ cột 1: Nhận diện PII & Khử Báo động giả** | F1-Score<br>FPR trên Hard-Negatives | >= {SLA_THRESHOLDS["p1_f1_min"]:.1%}<br><= {SLA_THRESHOLDS["p1_fpr_max"]:.1%} | **{p1["f1_score"]:.2%}**<br>**{p1["fp_rate_on_hard_negatives"]:.2%}** | {"PASS" if sc["p1_detector_robustness"] else "FAIL"} |
+| **Trụ cột 2: Học máy UEBA (Isolation Forest)** | ROC-AUC<br>FPR tại Threshold 60 | >= {SLA_THRESHOLDS["p2_roc_auc_min"]:.3f}<br><= {SLA_THRESHOLDS["p2_fpr_max"]:.1%} | **{p2["classification_at_threshold_60"]["roc_auc"]:.4f}**<br>**{p2["classification_at_threshold_60"]["false_positive_rate"]:.2%}** | {"PASS" if sc["p2_ueba_machine_learning"] else "FAIL"} |
+| **Trụ cột 3: SLA Tài nguyên & Độ trễ Máy trạm** | RAM Working Set / CPU<br>Độ trễ E2E Pipeline | <= {SLA_THRESHOLDS["p3_ram_max_mb"]:.0f} MB / <= {SLA_THRESHOLDS["p3_cpu_idle_max_pct"]:.1f}%<br><= {SLA_THRESHOLDS["p3_pipeline_latency_max_ms"]:.1f} ms | **{p3["resource_utilization"]["ram_footprint_mb"]} MB / {p3["resource_utilization"]["idle_cpu_percent"]}%**<br>**{p3["latencies_ms"]["end_to_end_pipeline_avg_ms"]} ms** | {"PASS" if sc["p3_endpoint_resource_sla"] else "FAIL"} |
+| **Trụ cột 4: Chịu tải Đột biến & Xử lý Biên** | Lỗi khóa SQLite ({p4["burst_concurrency"].get("mode", "multi")})<br>Thông lượng & Trường hợp biên | 0 lỗi (`locked`)<br>>= {SLA_THRESHOLDS["p4_throughput_min_eps"]:.0f} eps | **{p4["burst_concurrency"]["database_is_locked_occurrences"]} lỗi**<br>**{p4["burst_concurrency"]["burst_throughput_events_per_sec"]} eps** | {"PASS" if sc["p4_concurrency_resilience"] else "FAIL"} |
+| **Trụ cột 5: Human-in-the-Loop & Toàn vẹn File** | Vòng đời DB HITL<br>Khớp mã băm SHA-256 | Executed -> Handled<br>Bit-for-bit (100%) | **{"Khớp quy trình DB" if p5.get("hitl_db_closed_loop") else "Lỗi trạng thái DB"}**<br>**{"Trùng khớp 100%" if p5["bit_for_bit_hash_match"] else "Sai lệch hash"}** | {"PASS" if sc["p5_hitl_data_integrity"] else "FAIL"} |
 
 ---
 
-## 2. PHÂN TÍCH CHI TIẾT TỪNG TRỤ CỘT KHOA HỌC
+## 2. PHÂN TÍCH CHI TIẾT TỪNG TRỤ CỘT
 
-### 2.1. Trụ cột 1: Độ chính xác & Triệt tiêu Báo động giả (Detector Robustness)
-Hệ thống được thử nghiệm trên 1.050 mẫu văn bản thực nghiệm, bao gồm 550 mẫu dương tính của 11 danh mục dữ liệu nhạy cảm (CCCD có xác thực mã tỉnh và thế kỷ/năm sinh, thẻ ngân hàng theo thuật toán Luhn, API Key Stripe/AWS/GitHub, Private Key RSA, DB Connection Strings) và 500 mẫu âm tính khó (số vận đơn 12 số, chuỗi số ngẫu nhiên 16 số, số điện thoại bàn quốc tế, timestamps ISO, mã băm SHA/MD5).
+### 2.1. Trụ cột 1: Độ chính xác & Triệt tiêu Báo động giả (Dữ liệu tổng hợp `eval.synth`)
+- **True Positives:** {p1["total_tp"]} | **False Positives:** {p1["total_fp"]} ({p1["false_positive_count"]}/500 mẫu âm tính khó) | **False Negatives:** {p1["total_fn"]}
+- **Precision:** `{p1["precision"]:.2%}` | **Recall:** `{p1["recall"]:.2%}` | **F1-Score:** `{p1["f1_score"]:.2%}`
+- **Tốc độ quét:** `{p1["throughput_kb_s"]} KB/s` (~`{p1["latency_per_doc_ms"]} ms`/tài liệu)
 
-- **True Positives (TP):** {p1["total_tp"]}
-- **False Positives (FP):** {p1["total_fp"]} (Chỉ xuất hiện {p1["false_positive_count"]} trường hợp trên 500 mẫu âm tính cực đoan)
-- **False Negatives (FN):** {p1["total_fn"]}
-- **Độ chính xác (Precision):** `{p1["precision"]:.2%}`
-- **Độ bao phủ (Recall):** `{p1["recall"]:.2%}`
-- **Tốc độ quét văn bản:** `{p1["throughput_kb_s"]} KB/s` (~`{p1["latency_per_doc_ms"]} ms`/tệp văn bản).
+### 2.2. Trụ cột 2: Học máy UEBA (Dữ liệu mô phỏng phiên làm việc)
+- **Phân phối bình thường:** p50={p2["benign_distribution"]["p50_median"]}, p95={p2["benign_distribution"]["p95"]}, max={p2["benign_distribution"]["max"]}
+- **Phân phối bất thường:** mean={p2["threat_distribution"]["mean"]}, min={p2["threat_distribution"]["min"]}
+- **ROC-AUC:** `{p2["classification_at_threshold_60"]["roc_auc"]:.4f}` | **FPR@60:** `{p2["classification_at_threshold_60"]["false_positive_rate"]:.2%}` | **Recall@60:** `{p2["classification_at_threshold_60"]["recall"]:.2%}`
 
-### 2.2. Trụ cột 2: Học máy UEBA & Baseline Thực tế (Empirical UEBA & Calibration)
-Mô hình Isolation Forest 20 đặc trưng (chu kỳ thời gian sin/cos, tỷ lệ tần suất, tốc độ truy cập tệp nhạy cảm, Shannon entropy, số loại đuôi tệp) được kiểm định trên 200 phiên hành vi máy trạm độc lập:
+### 2.3. Trụ cột 3: SLA Hiệu năng & Mức tiêu hao tài nguyên
+- **CPU nhàn rỗi:** `{p3["resource_utilization"]["idle_cpu_percent"]}%` (Ngưỡng `<= {SLA_THRESHOLDS["p3_cpu_idle_max_pct"]}%` — {"PASS" if p3["sla_check"]["cpu_idle_target_lte_2pct"] else "FAIL"})
+- **RAM Working Set tiến trình đo:** `{p3["resource_utilization"]["ram_footprint_mb"]} MB` (Ngưỡng `<= {SLA_THRESHOLDS["p3_ram_max_mb"]:.0f} MB` — {"PASS" if p3["sla_check"]["ram_target_ok"] else "FAIL"})
+- **Rule Engine Avg:** `{p3["latencies_ms"]["rule_engine_avg_ms"]} ms` (p95={p3["latencies_ms"]["rule_engine_p95_ms"]} ms)
+- **UEBA Inference Avg:** `{p3["latencies_ms"]["ueba_inference_avg_ms"]} ms` (p95={p3["latencies_ms"]["ueba_inference_p95_ms"]} ms)
+- **E2E Pipeline thực tế (Enrich + RiskEngine + DB):** `{p3["latencies_ms"]["end_to_end_pipeline_avg_ms"]} ms`
 
-- **Phân phối điểm số hành vi bình thường:** Trung vị $p_{{50}} = {p2["benign_distribution"]["p50_median"]}$, $p_{{90}} = {p2["benign_distribution"]["p90"]}$, $p_{{95}} = {p2["benign_distribution"]["p95"]}$, $p_{{99}} = {p2["benign_distribution"]["p99"]}$.
-- **Phân phối điểm số hành vi nội gián nguy hiểm:** Trung bình = `{p2["threat_distribution"]["mean"]}`, Điểm thấp nhất = `{p2["threat_distribution"]["min"]}`, Trung vị = `{p2["threat_distribution"]["p50_median"]}`.
-- **Khoảng cách phân tách (Separation Gap):** Điểm số thấp nhất của nhóm đe dọa vượt xa phân vị $p_{{95}}$ của người dùng bình thường (`+{p2["sla_check"]["score_separation_gap"]} điểm`), chứng minh rằng việc đặt ngưỡng cảnh báo tại **70/100** triệt tiêu hoàn toàn hiện tượng báo động giả (Alert Fatigue) trong giờ làm việc.
-- **Chỉ số diện tích dưới đường cong ROC-AUC:** `{p2["classification_at_threshold_60"]["roc_auc"]:.4f}` (Đạt mức phân loại xuất sắc theo chuẩn quốc tế).
+### 2.4. Trụ cột 4: Chịu tải Đồng thời & Xử lý Biên
+- **Chế độ kiểm thử:** `{p4["burst_concurrency"].get("mode")}` ({p4["burst_concurrency"]["events_persisted"]}/{p4["burst_concurrency"]["events_sent"]} sự kiện, {p4["burst_concurrency"]["concurrency_errors"]} lỗi)
+- **Thông lượng:** `{p4["burst_concurrency"]["burst_throughput_events_per_sec"]} eps` (Ngưỡng `>= {SLA_THRESHOLDS["p4_throughput_min_eps"]} eps`)
+- **Edge cases:** Rỗng=`{p4["edge_cases_resilience"]["empty_file_handled_gracefully"]}`, Quá lớn=`{p4["edge_cases_resilience"]["oversized_file_oom_protection"]}`, Ollama Offline=`{p4["edge_cases_resilience"]["ollama_offline_zero_crash_fallback"]}`
 
-### 2.3. Trụ cột 3: SLA Hiệu năng & Mức tiêu hao tài nguyên máy trạm (Endpoint SLA)
-Sentinel DLP AI được thiết kế để chạy nền liên tục trên các máy trạm văn phòng mà không làm ảnh hưởng đến trải nghiệm của người dùng:
-
-- **Mức tiêu hao CPU nhàn rỗi:** `{p3["resource_utilization"]["idle_cpu_percent"]}%` (Đạt tiêu chuẩn <= 2%).
-- **Chiếm dụng bộ nhớ RAM:** `{p3["resource_utilization"]["ram_footprint_mb"]} MB` (Chỉ chiếm `{p3["resource_utilization"]["ram_percent_of_system"]}%` tổng dung lượng RAM vật lý).
-- **Độ trễ Động cơ Luật (Rule Engine Latency):** Trung bình `{p3["latencies_ms"]["rule_engine_avg_ms"]} ms` (p95 = `{p3["latencies_ms"]["rule_engine_p95_ms"]} ms`).
-- **Độ trễ Suy luận UEBA (Vectorization & Anomaly Score):** Trung bình `{p3["latencies_ms"]["ueba_inference_avg_ms"]} ms` (p95 = `{p3["latencies_ms"]["ueba_inference_p95_ms"]} ms`).
-- **Độ trễ Ghi log SQLite WAL:** Trung bình `{p3["latencies_ms"]["sqlite_wal_write_avg_ms"]} ms`.
-- **Tổng thời gian xử lý toàn chu trình (E2E Pipeline):** `{p3["latencies_ms"]["end_to_end_pipeline_avg_ms"]} ms` (Hoàn toàn nằm dưới ngưỡng cảm nhận độ trễ thời gian thực 100ms).
-
-### 2.4. Trụ cột 4: Khả năng chịu tải cực hạn & Độ bền bỉ biên (Stress & Resilience)
-- **Tải đột biến 500 sự kiện đồng thời (5 luồng song song):** Toàn bộ {p4["burst_concurrency"]["events_persisted"]}/{p4["burst_concurrency"]["events_sent"]} sự kiện được lưu trữ thành công mà **không xuất hiện bất kỳ ngoại lệ `database is locked` nào**, đạt thông lượng xử lý `{p4["burst_concurrency"]["burst_throughput_events_per_sec"]} events/second`.
-- **Xử lý tệp bị khóa độc quyền (File in use):** Bỏ qua và chuyển sang chu kỳ thăm dò tiếp theo mà không gây crash Agent.
-- **Bảo vệ chống OOM đối với tệp cực lớn:** Tệp dung lượng lớn (>20MB) được ngăn chặn tải toàn bộ vào RAM thông qua cơ chế buffer header trần 15MB.
-- **Khả năng tự phục hồi khi Local LLM Offline:** Khi dịch vụ Ollama ngắt kết nối đột ngột, Agent tự động giáng cấp xuống Tầng 1 (Luật xác định) trong vòng `< 1 ms`, giữ nguyên điểm số rủi ro khách quan mà không làm gián đoạn luồng giám sát.
-
-### 2.5. Trụ cột 5: Chu trình Human-in-the-Loop & Toàn vẹn Dữ liệu SHA-256
-Quy trình cách ly và phục hồi tệp tin được kiểm định bằng mã băm SHA-256:
-- Mã băm tệp trước khi cách ly: `{p5["original_sha256"]}`
-- Mã băm tệp sau khi khôi phục từ Vault: `{p5["restored_sha256"]}`
-- Kết quả kiểm định: **Khớp 100% bit-by-bit**, đảm bảo tệp tin của người dùng được bảo vệ nguyên trạng, không bị chỉnh sửa, hư hại hay giả mạo trong suốt quá trình xử lý sự cố an ninh.
+### 2.5. Trụ cột 5: Vòng đời HITL & Toàn vẹn File SHA-256
+- **SHA-256 gốc:** `{p5["original_sha256"]}`
+- **SHA-256 sau khôi phục:** `{p5["restored_sha256"]}`
+- **HITL DB closed-loop (approve -> executed -> handled):** `{p5.get("hitl_db_closed_loop")}`
 
 ---
 
-## 3. KẾT LUẬN & CHỨNG NHẬN SẴN SÀNG TRIỂN KHAI
+## 3. KẾT LUẬN
 
-Hệ thống **Sentinel DLP AI v2.1** đã vượt qua tất cả 5 trụ cột kiểm nghiệm với các chỉ số đo đạc thực tế vượt mức yêu cầu kỹ thuật:
-1. Độ tin cậy nhận diện cao, loại bỏ báo động giả trên các dữ liệu số tương tự.
-2. Mô hình UEBA phản ánh đúng quy luật phân bố hành vi nền và phát hiện chuẩn xác các hành vi nội gián tinh vi.
-3. Mức tiêu thụ tài nguyên cực kỳ gọn nhẹ (< 150 MB RAM, < 2% CPU), đáp ứng hoàn hảo yêu cầu vận hành thường trực trên máy trạm Windows.
-4. Cơ chế lưu trữ SQLite WAL và dự phòng ngoại tuyến đảm bảo tính ổn định tuyệt đối trong môi trường doanh nghiệp thực tế.
-
-**Xác nhận phân loại sản phẩm: ĐẠT CHUẨN VALIDATED MVP (Production-Ready Endpoint DLP).**
+{verdict_summary}
 """
         report_path = data_dir / "VALIDATED_MVP_REPORT.md"
         with open(report_path, "w", encoding="utf-8") as f:

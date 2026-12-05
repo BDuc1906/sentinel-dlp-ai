@@ -17,7 +17,7 @@ if not exist ".venv\Scripts\python.exe" (
 echo [1/3] Checking PyInstaller...
 ".venv\Scripts\python.exe" -m pip install pyinstaller --quiet
 
-echo [2/3] Building standalone executable via dlp_agent.spec...
+echo [2/3] Building Desktop App + Security Agent via dlp_agent.spec...
 ".venv\Scripts\pyinstaller.exe" dlp_agent.spec --noconfirm
 
 if %ERRORLEVEL% NEQ 0 (
@@ -30,7 +30,9 @@ if %ERRORLEVEL% NEQ 0 (
 echo.
 echo ========================================================
 echo [SUCCESS] Build completed successfully!
-echo Executable located at: dist\SentinelDLP\SentinelDLP.exe
+echo - Desktop GUI   : dist\SentinelDLP\SentinelDLP.exe
+echo - Security Agent: dist\SentinelDLP\SentinelAgent.exe
+echo - Tao Setup .exe: packaging\build_installer.bat
 echo ========================================================
 echo.
 pause

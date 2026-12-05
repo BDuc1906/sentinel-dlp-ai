@@ -1,4 +1,4 @@
-"""EmptyState & ErrorState: Thành phần hiển thị trạng thái dữ liệu trống hoặc lỗi trực quan."""
+"""EmptyState & ErrorState: Thành phần hiển thị trạng thái dữ liệu trống hoặc lỗi trực quan chuẩn Lucide."""
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.theme.icons import get_pixmap
 from app.theme.palette import (
     ACCENT,
     BG_SURFACE,
@@ -28,7 +29,7 @@ class EmptyStateWidget(QFrame):
 
     def __init__(
         self,
-        icon: str = "🛡️",
+        icon: str = "shield-check",
         title: str = "Hệ thống an toàn - Không có mối đe dọa nào",
         description: str = "Sentinel DLP AI đang chủ động giám sát tệp tin, tiến trình và thiết bị ngoại vi theo thời gian thực.",
         action_text: str = "",
@@ -49,9 +50,10 @@ class EmptyStateWidget(QFrame):
         layout.setSpacing(10)
         layout.setAlignment(Qt.AlignCenter)
 
-        # Icon
-        lbl_icon = QLabel(icon)
-        lbl_icon.setStyleSheet("font-size: 38px;")
+        # Lucide Vector Icon
+        lbl_icon = QLabel()
+        icon_name = icon if icon else "shield-check"
+        lbl_icon.setPixmap(get_pixmap(icon_name, color=ACCENT, size=44))
         lbl_icon.setAlignment(Qt.AlignCenter)
         layout.addWidget(lbl_icon)
 
@@ -115,8 +117,9 @@ class ErrorStateWidget(QFrame):
         layout.setSpacing(8)
         layout.setAlignment(Qt.AlignCenter)
 
-        lbl_icon = QLabel("⚠️")
-        lbl_icon.setStyleSheet("font-size: 32px;")
+        # Lucide alert-triangle icon
+        lbl_icon = QLabel()
+        lbl_icon.setPixmap(get_pixmap("alert-triangle", color=CRITICAL, size=38))
         lbl_icon.setAlignment(Qt.AlignCenter)
         layout.addWidget(lbl_icon)
 

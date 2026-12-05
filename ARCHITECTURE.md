@@ -18,30 +18,31 @@ flowchart TD
     end
 
     subgraph PIPELINE ["2. TẦNG LÀM GIÀU & PHÂN TÍCH NỘI DUNG (Pipeline & Detectors)"]
-        FX["File Extractor (PDF, Office, Zip, Plaintext)"]
-        DET["PII & Secret Detectors (11 thực thể, Regex + Luhn)"]
+        FX["File Extractor (ExtractionResult + Cache mtime_ns/size)"]
+        DET["PII & Secret Detectors (12 thực thể, Regex + Luhn + Ngữ cảnh)"]
         ENT["Shannon Entropy Calculator (0.0 - 8.0)"]
     end
 
-    subgraph ENGINE ["3. TẦNG ĐỘNG CƠ PHÁT HIỆN KẾT HỢP (Hybrid Risk Engine)"]
-        RULES["Deterministic Rule Engine (R01 - R10)<br/>Độ trễ < 5ms"]
-        UEBA["UEBA Anomaly Engine (Isolation Forest R11)<br/>20 Đặc trưng Sin/Cos & Vận tốc"]
-        SUPREMACY["Cơ chế Deterministic Rule Supremacy<br/>Luật quyết định - LLM không được dập tắt vi phạm"]
+    subgraph ENGINE ["3. TẦNG ĐỘNG CƠ PHÁT HIỆN KẾT HỢP 3 TẦNG (Hybrid 3-Tier Risk Engine)"]
+        RULES["Tầng 1: Deterministic Rule Engine (R01 - R11)"]
+        UEBA["Tầng 2: UEBA Isolation Forest (20D + Percentile Calibration)"]
+        CORR["Tầng 3: SequenceCorrelator (C01-C04 trong 300s) + Fusion<br/>4 Mức Rủi Ro (Low/Medium/High/Critical)"]
     end
 
-    subgraph ASYNC_LLM ["4. TẦNG TRỢ LÝ AI BẤT ĐỒNG BỘ (Async LLM Enrichment)"]
-        QUEUE["Async LLM Queue (Hàng đợi ngầm)"]
-        WORKER["Ollama Worker Thread (Qwen 3.5)<br/>Làm giàu ngữ cảnh & Đề xuất hành động"]
+    subgraph ASYNC_LLM ["4. TẦNG AI AGENT HARNESS & OLLAMA STREAMING"]
+        QUEUE["Async LLM Queue & Streaming QThread (think=False)"]
+        HARNESS["8-Layer AI Harness (Input/Context/Policy/Allowlist/Safety/Output/Audit)"]
+        WORKER["Local Ollama Qwen3.5 + 8 Controlled AI Tools (HITL Proposals)"]
     end
 
-    subgraph STORAGE ["5. TẦNG LƯU TRỮ AN TOÀN (Zero Raw PII Storage)"]
-        DB[("SQLite WAL Mode (events, alerts, actions)")]
-        VAULT["Quarantine Vault (SHA-256 + UUID4 Obfuscation)"]
+    subgraph STORAGE ["5. TẦNG LƯU TRỮ AN TOÀN (SQLite Schema v3 + Zero Raw PII)"]
+        DB[("SQLite WAL v3 (events, alerts.event_id, actions, status, audit_logs)")]
+        VAULT["Quarantine Vault (2-Way SHA-256 + UUID4 + Atomic Rollback)"]
     end
 
     subgraph GUI ["6. GIAO DIỆN DESKTOP DARK SOC (PySide6 UI)"]
-        DASH["SOC Dashboard (Animated KPI, Pulse, Threat Analytics)"]
-        UEBA_UI["UEBA Center (RiskScoreGauge, Worker, Management)"]
+        DASH["SOC Dashboard + Sensor Health & Limitations"]
+        UEBA_UI["UEBA Center & System Monitor (Events + Audit Trail)"]
         HITL["Incident Center (Human-in-the-Loop Approve/Reject)"]
     end
 
@@ -69,9 +70,11 @@ flowchart TD
      $$\text{Raw: } 001201012345 \longrightarrow \text{Masked: } ***2345$$
    - Không lưu trữ nội dung tệp tin vào cơ sở dữ liệu; chỉ lưu chỉ số băm SHA-256, dung lượng, và độ hỗn loạn Shannon Entropy.
 
-3. **Bất đồng bộ hóa Toàn diện (Decoupled Asynchronous Processing):**
-   - Tách biệt hoàn toàn vòng lặp sự kiện chính của Agent (`agent/agent.py`) khỏi thời gian suy luận của LLM (`agent/llm.py`).
-   - Cảnh báo được ghi vào SQLite và phát tín hiệu Desktop ngay lập tức ($< 5\text{ ms}$). Việc gọi Ollama suy luận ($2 - 15\text{ giây}$) được đẩy vào hàng đợi daemon ngầm `_llm_queue`, đảm bảo hệ thống không bị nghẽn (zero event backlog).
+3. **Bất đồng bộ hóa & Streaming kiểm soát qua AI Harness (`ai/`):**
+   - Tách biệt hoàn toàn vòng lặp sự kiện chính của Agent (`agent/agent.py`) khỏi thời gian suy luận của LLM (`agent/llm.py` / `ai/llm/ollama_client.py`).
+   - Cảnh báo được ghi ngay vào SQLite (với khóa liên kết `event_id`) độc lập với tốc độ phần cứng AI; trên giao diện trò chuyện (`AssistantPage`), sử dụng NDJSON Streaming (`think=False`, `num_ctx=2048`, `keep_alive="10m"`) kèm nút Hủy và kiểm tra phần cứng `/api/ps`.
+   - Mọi yêu cầu, lời gọi công cụ (7 Read-Only + 1 `propose_response_action` HITL) và kết quả đầu ra đều chịu sự kiểm soát bắt buộc ở backend bởi `AIHarnessRuntime` (8 lớp kiểm soát) và ghi nhật ký vào bảng `audit_logs`.
+   - Phân tích chi tiết mô hình đe dọa và giới hạn User-Space xem thêm tại [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) và [docs/SENSOR_LIMITATIONS.md](docs/SENSOR_LIMITATIONS.md).
 
 ---
 
@@ -117,10 +120,9 @@ $$\text{Percentiles: } p_{50} \text{ (Trung vị)}, \quad p_{05} \text{ (Phần 
 ## 5. Tối ưu Giao diện Desktop PySide6 (Smooth & Responsive UI)
 
 Để đảm bảo phần mềm hoạt động như một giải pháp bảo mật thương mại mượt mà:
-1. **Khởi tạo Lười (Lazy Loading Pattern):**
-   - Chỉ khởi tạo duy nhất trang `DashboardPage` khi khởi động ứng dụng.
-   - 8 trang còn lại được đại diện bởi các `placeholder` widget và chỉ nạp vào bộ nhớ khi người dùng nhấp chọn lần đầu tiên.
-   - Giảm thời gian mở ứng dụng (**Startup Latency**) từ $1.8\text{s}$ xuống dưới $350\text{ms}$.
+1. **Khởi tạo Lười (Lazy Loading Pattern) & Cache giao diện:**
+   - Chỉ khởi tạo duy nhất trang `DashboardPage` khi khởi động ứng dụng; 8 trang còn lại được đại diện bởi các `placeholder` widget và chỉ nạp vào bộ nhớ khi người dùng nhấp chọn lần đầu tiên.
+   - `DashboardPage` và `SystemMonitorPage` kiểm tra chữ ký dữ liệu DB để tránh tính toán lại analytics hoặc dựng lại bảng sự kiện/kiểm toán khi nhàn rỗi.
 2. **Tách Biệt Luồng Hoàn toàn (Zero UI Freezing):**
    - Các tác vụ kiểm tra trạng thái bên ngoài (Ollama HTTP ping, Huấn luyện Isolation Forest, Quét tệp tin) đều được đóng gói trong các lớp kế thừa `QThread` (`OllamaCheckWorker`, `UEBAWorker`, `ScanWorker`).
    - Giao diện chính tiếp nhận tiến độ qua cơ chế `Qt Signals/Slots` an toàn luồng, không bao giờ rơi vào trạng thái "Not Responding".

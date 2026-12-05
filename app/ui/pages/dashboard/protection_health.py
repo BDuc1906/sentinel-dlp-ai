@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.theme.icons import get_pixmap
 from app.theme.palette import BG_SURFACE, BORDER, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY
 from app.ui.components.status_badge import StatusBadge
 
@@ -60,18 +61,26 @@ class ProtectionHealthWidget(QFrame):
             lbl.setStyleSheet(f"font-size: 10px; color: {TEXT_MUTED};")
 
         modules_def = [
-            ("📁 Giám sát tệp (Watchdog)", self.mod_fw, self.lbl_fw_note, 0, 0),
-            ("⚙️ Tiến trình (psutil)", self.mod_pm, self.lbl_pm_note, 0, 1),
-            ("💾 Ngoại vi (USB Win32)", self.mod_usb, self.lbl_usb_note, 1, 0),
-            ("🔍 Nhận diện PII/Secret", self.mod_pii, self.lbl_pii_note, 1, 1),
-            ("🧠 UEBA (Isolation Forest)", self.mod_ueba, self.lbl_ueba_note, 2, 0),
-            ("🤖 Trí tuệ AI (Ollama Local)", self.mod_ollama, self.lbl_ollama_note, 2, 1),
+            ("Giám sát tệp (Watchdog)", "folder", self.mod_fw, self.lbl_fw_note, 0, 0),
+            ("Tiến trình (psutil)", "cpu", self.mod_pm, self.lbl_pm_note, 0, 1),
+            ("Ngoại vi (USB Win32)", "usb", self.mod_usb, self.lbl_usb_note, 1, 0),
+            ("Nhận diện PII/Secret", "scan-search", self.mod_pii, self.lbl_pii_note, 1, 1),
+            ("UEBA (Isolation Forest)", "brain-circuit", self.mod_ueba, self.lbl_ueba_note, 2, 0),
+            ("Trí tuệ AI (Ollama Local)", "bot", self.mod_ollama, self.lbl_ollama_note, 2, 1),
         ]
 
-        for name, badge_widget, note_widget, r, c in modules_def:
+        for name, icon_name, badge_widget, note_widget, r, c in modules_def:
             cell = QVBoxLayout()
             cell.setSpacing(2)
             row_box = QHBoxLayout()
+            row_box.setSpacing(6)
+
+            icon_lbl = QLabel()
+            pix = get_pixmap(icon_name, color=TEXT_SECONDARY, size=13)
+            icon_lbl.setPixmap(pix)
+            icon_lbl.setFixedSize(14, 14)
+            row_box.addWidget(icon_lbl)
+
             lbl = QLabel(name)
             lbl.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 500;")
             row_box.addWidget(lbl)
@@ -84,13 +93,14 @@ class ProtectionHealthWidget(QFrame):
         layout.addLayout(grid_modules)
         layout.addStretch()
 
-        # Tài nguyên hệ thống (CPU, RAM, WAL)
+        # Tài nguyên hệ thống (CPU, RAM, WAL, Event Pipeline)
         res_row = QHBoxLayout()
         res_row.setSpacing(12)
         self.lbl_cpu = QLabel("CPU: 0.0%")
         self.lbl_ram = QLabel("RAM: 0 MB")
         self.lbl_db = QLabel("SQLite: WAL")
-        for l in (self.lbl_cpu, self.lbl_ram, self.lbl_db):
+        self.lbl_pipeline = QLabel("Mất sự kiện: 0")
+        for l in (self.lbl_cpu, self.lbl_ram, self.lbl_db, self.lbl_pipeline):
             l.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10.5px; font-family: monospace;")
             res_row.addWidget(l)
         res_row.addStretch()
@@ -103,6 +113,23 @@ class ProtectionHealthWidget(QFrame):
         else:
             self.mod_ollama.set_badge("OFFLINE", "neutral")
             self.lbl_ollama_note.setText("Dịch vụ chưa phản hồi")
+
+    def set_ollama_environment(self, env: Dict[str, Any]):
+        """Cập nhật chi tiết 3 lớp trạng thái Ollama trên thẻ Protection Health."""
+        state = env.get("state", "not_installed")
+        model = env.get("target_model", "qwen3.5:4b")
+        if state == "ready":
+            self.mod_ollama.set_badge("SẴN SÀNG", "safe")
+            self.lbl_ollama_note.setText(f"Mô hình {model} online")
+        elif state == "missing_model":
+            self.mod_ollama.set_badge("THIẾU MODEL", "warning")
+            self.lbl_ollama_note.setText(f"Cần tải mô hình {model}")
+        elif state == "service_stopped":
+            self.mod_ollama.set_badge("TẠM DỪNG", "neutral")
+            self.lbl_ollama_note.setText("Ollama đã cài, chưa bật")
+        else:
+            self.mod_ollama.set_badge("CHƯA CÀI", "neutral")
+            self.lbl_ollama_note.setText("Tùy chọn (Vào tab Trợ lý AI)")
 
     def update_health(self, health: Dict[str, Any]):
         fw = health.get("file_watcher", {})
@@ -125,6 +152,15 @@ class ProtectionHealthWidget(QFrame):
 
         self.mod_ueba.set_badge(ueba.get("status", "CHỜ..."), ueba.get("type", "neutral"))
         self.lbl_ueba_note.setText(ueba.get("note", ""))
+
+        pipe = health.get("event_pipeline", {})
+        dropped = int(pipe.get("dropped_events", 0) or 0)
+        qsize = int(pipe.get("queue_size", 0) or 0)
+        self.lbl_pipeline.setText(f"Hàng đợi: {qsize} | Mất: {dropped}")
+        if dropped > 0:
+            self.lbl_pipeline.setStyleSheet("color: #F59E0B; font-size: 10.5px; font-family: monospace; font-weight: 700;")
+        else:
+            self.lbl_pipeline.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 10.5px; font-family: monospace;")
 
         # Cập nhật thông số CPU/RAM
         try:

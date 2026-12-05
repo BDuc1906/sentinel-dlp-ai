@@ -51,13 +51,15 @@ class RiskDetectionPage(QWidget):
             }}
         """)
 
+        from app.theme.icons import get_icon
+
         # Tab 1: UEBA Machine Learning Center
         self.tab_ueba = UebaTabWidget(db_path=str(self.db.db_path), parent=self)
-        self.tabs.addTab(self.tab_ueba, "🧠 Trí tuệ nhân tạo UEBA (Isolation Forest)")
+        self.tabs.addTab(self.tab_ueba, get_icon("brain-circuit", color=ACCENT, size=16), "Trí tuệ nhân tạo UEBA (Isolation Forest)")
 
         # Tab 2: Security Rules Matrix
         self.tab_rules = RulesTabWidget(parent=self)
-        self.tabs.addTab(self.tab_rules, "📋 Ma trận luật xác định (R01 - R11)")
+        self.tabs.addTab(self.tab_rules, get_icon("file-text", color=ACCENT, size=16), "Ma trận luật xác định (R01 - R11)")
 
         main_layout.addWidget(self.tabs)
 
@@ -75,8 +77,8 @@ class RiskDetectionPage(QWidget):
         self._refresh_anomalies_table()
 
     def _refresh_model_metadata(self):
-        meta_file = Path("data/model_metadata.json")
-        model_file = Path("data/ueba_model.joblib")
+        from shared.paths import get_ueba_paths
+        model_file, meta_file = get_ueba_paths()
         meta = None
         if meta_file.exists():
             try:

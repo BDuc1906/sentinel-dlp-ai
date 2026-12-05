@@ -1,0 +1,11 @@
+{
+  "service": "sentinel-telemetry",
+  "host_ip": "127.0.0.1",
+  "address": "localhost:11434",
+  "metrics": {
+    "order_tracking": "001201005566",
+    "invoice_id": "079202001122",
+    "latency_ms": 14.2,
+    "uptime_sec": 86400
+  }
+}

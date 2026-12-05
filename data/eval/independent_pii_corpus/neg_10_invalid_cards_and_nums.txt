@@ -1,0 +1,4 @@
+Dãy số kiểm thử không hợp lệ thuật toán Luhn:
+Card test invalid: 4111 1111 1111 1112
+Số nội bộ: 1800 1090
+Mã số ngẫu nhiên: 888999000111222333

@@ -47,14 +47,17 @@ class TestEndToEnd(unittest.TestCase):
         ag.running = False
         t.join(timeout=5)
 
-        rules = {a["rule"] for a in ag.db.list_alerts()}
-        print("Cảnh báo:", rules)
-        self.assertIn("R04_ARCHIVE_SENSITIVE", rules)
-        self.assertIn("R06_EXTENSION_DISGUISE", rules)
-        alerts = ag.db.list_alerts()
-        self.assertTrue(all("ghi_chu" not in (a["path"] or "") for a in alerts))
-        for a in alerts:   # không lưu giá trị gốc
-            self.assertNotIn(rows[0].split(",")[1], str(a))
+        try:
+            rules = {a["rule"] for a in ag.db.list_alerts()}
+            print("Cảnh báo:", rules)
+            self.assertIn("R04_ARCHIVE_SENSITIVE", rules)
+            self.assertIn("R06_EXTENSION_DISGUISE", rules)
+            alerts = ag.db.list_alerts()
+            self.assertTrue(all("ghi_chu" not in (a["path"] or "") for a in alerts))
+            for a in alerts:   # không lưu giá trị gốc
+                self.assertNotIn(rows[0].split(",")[1], str(a))
+        finally:
+            ag.db.close_all()
 
 
 if __name__ == "__main__":

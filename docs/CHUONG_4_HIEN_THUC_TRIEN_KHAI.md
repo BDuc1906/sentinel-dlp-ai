@@ -8,45 +8,41 @@
 Hệ thống được tổ chức theo kiến trúc phân tách nghiêm ngặt giữa **Lõi bảo mật (Security Agent Core)**, **Tầng dịch vụ (Service Layer)**, **Học máy UEBA V2.0** và **Giao diện người dùng (PySide6 Desktop UI)**:
 
 ```text
-D:\dlp-agent\dlp-agent\
-├── agent/                       # LÕI GIÁM SÁT AN NINH (DAEMON BACKEND)
-│   ├── sensors/                 # Cảm biến hệ thống (Watchdog, psutil, USB Win32)
-│   ├── agent.py                 # Bộ điều phối vòng đời, hàng đợi sự kiện & Worker LLM ngầm
-│   ├── detectors.py             # Động cơ nhận diện 11 loại PII & Khóa bảo mật (Zero Raw PII)
-│   ├── file_extractor.py        # Trích xuất văn bản đa định dạng, Shannon Entropy & OCR
+sentinel-dlp-aiagent/
+├── agent/                       # LÕI GIÁM SÁT AN NINH (BACKGROUND AGENT CORE)
+│   ├── sensors/                 # Cảm biến hệ thống (Watchdog, psutil, USB Win32) kèm get_health()
+│   ├── agent.py                 # Điều phối vòng đời, cache (mtime_ns, size), khôi phục crash & LLM worker
+│   ├── correlator.py            # SequenceCorrelator tương quan chuỗi sự kiện 300s (C01-C04)
+│   ├── detectors.py             # Nhận diện 12 loại PII & Secret (Regex + Luhn + Ngữ cảnh, Zero Raw PII)
+│   ├── file_extractor.py        # Trích xuất văn bản có cấu trúc (CSV, JSON, PDF, Office, Zip, OCR) & ExtractionResult
 │   ├── pipeline.py              # Làm giàu sự kiện (Enrichment Pipeline)
-│   ├── risk_engine.py           # Ma trận luật chấm điểm rủi ro R01-R11 & Deterministic Supremacy
-│   ├── ueba.py                  # Động cơ suy luận Isolation Forest & Velocity Guardrails
-│   ├── ueba_features.py         # Trích xuất 20 đặc trưng Sin/Cos chu kỳ thời gian & vận tốc tệp
-│   ├── ueba_collector.py        # Thu thập dữ liệu hành vi thực tế & khởi tạo Bootstrap Baseline
-│   ├── ueba_training.py         # Quy trình huấn luyện, lưu Metadata Versioning & Hiệu chuẩn p50/p05/p01
-│   └── actions.py               # Cách ly tệp an toàn (Chunked SHA-256) & Quản lý tiến trình
+│   ├── risk_engine.py           # Hybrid 3-Tier Risk Engine (Rule R01-R11 + UEBA + Correlator, 4 mức severity)
+│   ├── ueba.py / ueba_*.py      # Học máy Isolation Forest 20D, thu thập baseline & hiệu chuẩn bách phân vị
+│   └── actions.py               # Cách ly/Khôi phục kiểm tra SHA-256 hai chiều, chặn tiến trình & crash recovery
+│
+├── ai/                          # TRỢ LÝ AI CỤC BỘ & BỘ KIỂM SOÁT AN TOÀN
+│   ├── harness/                 # 8 lớp AI Harness (InputValidator, ContextManager, PolicyEngine, ToolRegistry,
+│   │                            # ExecutionController, SafetyGuard, OutputValidator, AuditLogger)
+│   ├── llm/                     # OllamaClient hỗ trợ NDJSON Streaming, keep_alive & inspect_runtime (/api/ps)
+│   ├── agent/                   # SecurityAgentOrchestrator điều phối Tool Calling an toàn
+│   └── evaluation/              # AI Evaluation Harness 10 kịch bản (Correctness, Tool, Grounded, Safety, Privacy)
+│
+├── shared/                      # HẠ TẦNG DÙNG CHUNG (SQLite WAL Schema v3, Paths)
+│   ├── paths.py                 # Chuẩn hóa đường dẫn & is_subpath() chống bypass 8.3
+│   ├── version.py               # Phiên bản ứng dụng & DB_SCHEMA_VERSION = 3
+│   └── storage/                 # DatabaseConnection (RLock + close_all) & Repositories (events, alerts, actions, status, audit)
 │
 ├── app/                         # GIAO DIỆN DESKTOP ENTERPRISE (PYSIDE6)
-│   ├── main.py                  # Điểm khởi chạy chính ứng dụng Desktop & Splash Screen
-│   ├── theme/                   # Bảng màu Dark SOC (#0B1220) & dark.qss
-│   ├── services/                # Dịch vụ SQLite WAL, Cấu hình, Thông báo Windows & Database Service
-│   ├── controllers/             # Điều khiển tiến trình ngầm và kiểm tra trạng thái Agent
-│   ├── workers/                 # Luồng nền QThread (OllamaCheckWorker, UEBAWorker, ScanWorker)
-│   └── ui/                      # Giao diện Sidebar, TitleBar, Dialogs, Pages và Components
-│       ├── components/          # MetricCard (Counter/Pulse), RiskScoreGauge, ToastNotification, EmptyState
-│       ├── dialogs/             # AboutDialog, ConfirmationDialog
-│       └── pages/               # 9 Phân hệ chức năng (Dashboard, Data Protection, Incident Center...)
+│   ├── main.py                  # Điểm khởi chạy ứng dụng Desktop, Splash Screen & Single Instance
+│   ├── services/                # DatabaseService, SensorHealthService, AgentTools (8 tools), QuarantineService, SettingsService
+│   ├── controllers/             # Điều khiển Agent nền & kiểm tra dịch vụ Ollama
+│   ├── workers/                 # QThread Workers (AIWorker Streaming, OllamaCheckWorker, UEBAWorker, ScanWorker, UpdateWorker)
+│   └── ui/                      # Giao diện 9 phân hệ (Dashboard, Data Protection, System Monitor + Audit Trail, Risk, AI Chat, HITL, Vault, Reports, Settings)
 │
-├── resources/                   # TÀI NGUYÊN THƯƠNG HIỆU & HÌNH ẢNH
-│   ├── branding/                # Logo biểu tượng, Logo ngang, Logo nhận diện
-│   ├── icons/                   # app_icon.ico, app_icon.png, tray_icon.png
-│   └── images/                  # splash_screen.png phong cách Dark SOC
-│
-├── data/                        # DỮ LIỆU CỤC BỘ & MÔ HÌNH HỌC MÁY
-│   ├── dlp_agent.db             # Cơ sở dữ liệu SQLite WAL (events, alerts, actions)
-│   ├── ueba_model.joblib        # Mô hình Isolation Forest đã huấn luyện
-│   ├── model_metadata.json      # Metadata schema phiên bản và mốc bách phân vị hiệu chuẩn
-│   └── eval/                    # Báo cáo thực nghiệm tự động (Evaluation & Comparison Reports)
-│
-├── run_app.py                   # Script khởi chạy ứng dụng chính
-├── run_app.bat                  # Thực thi nhanh 1-click cho người dùng Windows (CRLF safe)
-└── build.bat / dlp_agent.spec   # Cấu hình đóng gói PyInstaller thành file .exe độc lập
+├── updater/                     # CƠ CHẾ CẬP NHẬT AN TOÀN (HTTPS, SHA-256, Authenticode & Rollback .bat/.ps1)
+├── eval/                        # Bộ kiểm thử thực nghiệm (evaluate_pii_independent, benchmark_hybrid, benchmark_system, validate_mvp, soak_test_windows)
+├── docs/                        # Tài liệu đồ án, THREAT_MODEL.md, SENSOR_LIMITATIONS.md
+└── build.bat / dlp_agent.spec   # Cấu hình đóng gói PyInstaller (SentinelDLP.exe + SentinelAgent.exe)
 ```
 
 ---
@@ -134,10 +130,10 @@ Mô-đun `agent/actions.py` hiện thực hóa quy trình cách ly bảo mật c
 ## 4.6. Hiện thực hóa Giao diện Người dùng PySide6 Dark SOC
 
 Ứng dụng Desktop được thiết kế với chuẩn thẩm mỹ **Modern Dark Enterprise Cybersecurity**:
-1. **Mô hình Khởi tạo Lười (Lazy Loading Pattern):**
+1. **Mô hình Khởi tạo Lười (Lazy Loading Pattern) & Cache giao diện:**
    - Trong `MainWindow`, chỉ có `DashboardPage` được khởi tạo tại thời điểm mở ứng dụng.
    - 8 trang chức năng còn lại được đại diện bằng widget giữ chỗ (`placeholder`) và chỉ nạp vào bộ nhớ RAM khi người dùng nhấp chọn lần đầu.
-   - Giảm độ trễ khởi động (**Startup Latency**) xuống $< 350\text{ ms}$.
+   - `DashboardPage` và `SystemMonitorPage` kiểm tra chữ ký dữ liệu DB để bỏ qua tái vẽ bảng và analytics dư thừa khi nhàn rỗi.
 2. **Hiệu ứng Trực quan Động (Subtle Motion Design):**
    - **`MetricCard` (`app/ui/components/metric_card.py`):** Tích hợp đèn tín hiệu nháy tròn `PulseDot` trạng thái Agent và hiệu ứng đếm số `QVariantAnimation` (450ms).
    - **`RiskScoreGauge` (`app/ui/components/risk_gauge.py`):** Widget đồng hồ bán nguyệt 240 độ vẽ bằng `QPainter` khử răng cưa, chuyển màu động theo điểm rủi ro.

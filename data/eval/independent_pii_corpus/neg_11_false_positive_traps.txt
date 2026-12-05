@@ -1,0 +1,10 @@
+BÁO CÁO VẬN HÀNH HỆ THỐNG (KHÔNG CHỨA PII)
+- Máy chủ nội bộ: 10.0.0.15:8080, IP loopback: 127.0.0.1:11434
+- Địa chỉ: Phòng họp A2 tầng 5, Khu công nghệ cao
+- Mã vận đơn giao nhanh: 079201009988
+- Số hóa đơn điện tử: 001202003344
+- Hotline CSKH tổng đài: 1900 1234
+- Số lô sản xuất: 999123456789
+- Cấu hình mẫu: API_KEY=your_api_key_here_placeholder
+- Token giả lập toàn 0: 0000000000000000
+- Tài khoản test lặp: xxxxxxxxxxxxxxxxxxxx

@@ -1,0 +1,19 @@
+{
+  "timestamp": "2026-12-05 20:47:48",
+  "duration_sec": 4.01,
+  "iterations": 61,
+  "events_persisted": 42,
+  "dropped_events": 0,
+  "file_cache_hits": 40,
+  "start_rss_mb": 176.28,
+  "end_rss_mb": 176.73,
+  "rss_delta_mb": 0.45,
+  "rss_slope_mb_per_min": 6.73,
+  "start_handles": 236,
+  "end_handles": 236,
+  "handle_delta": 0,
+  "wal_size_kb": 667.92,
+  "sqlite_integrity_ok": true,
+  "sqlite_integrity_detail": "ok",
+  "passed": true
+}

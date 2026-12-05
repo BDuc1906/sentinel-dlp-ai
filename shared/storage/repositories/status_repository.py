@@ -30,7 +30,9 @@ class StatusRepository:
         st = self.get_all_status()
         hb = float(st.get("heartbeat", 0) or 0)
         now = time.time()
-        is_alive = (now - hb) < 15.0 and st.get("state") == "running"
+        raw_state = st.get("state", "stopped")
+        is_alive = (now - hb) < 15.0 and raw_state == "running"
+        disconnected = (not is_alive) and (raw_state == "running") and (hb > 0)
 
         last_sec = int(now - hb) if hb > 0 else -1
         if last_sec < 0:
@@ -42,11 +44,16 @@ class StatusRepository:
         else:
             hb_text = f"{last_sec // 60}m trước"
 
+        effective_state = "running" if is_alive else ("disconnected" if disconnected else raw_state)
+
         return {
             "is_alive": is_alive,
-            "state": "running" if is_alive else st.get("state", "stopped"),
+            "disconnected": disconnected,
+            "state": effective_state,
             "heartbeat": hb,
             "last_seen_sec": last_sec,
             "heartbeat_text": hb_text,
-            "dropped_events": int(st.get("dropped_events", 0)),
+            "dropped_events": int(st.get("dropped_events", 0) or 0),
+            "queue_size": int(st.get("agent.queue_size", 0) or 0),
+            "last_error": st.get("agent.last_error", ""),
         }

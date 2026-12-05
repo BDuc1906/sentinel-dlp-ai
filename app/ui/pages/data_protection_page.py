@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QListWidget,
+    QListWidgetItem,
     QProgressBar,
     QPushButton,
     QTableWidget,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.services.settings_service import SettingsService
+from app.theme.icons import get_icon
 from app.theme.palette import (
     ACCENT,
     BG_SURFACE,
@@ -56,15 +58,18 @@ class DataProtectionPage(QWidget):
         top_layout.addWidget(lbl_scope)
 
         btn_box = QHBoxLayout()
-        self.btn_add_dir = QPushButton("➕ Thêm thư mục bảo vệ")
+        self.btn_add_dir = QPushButton("Thêm thư mục bảo vệ")
+        self.btn_add_dir.setIcon(get_icon("plus", color="#FFFFFF", size=16))
         self.btn_add_dir.setCursor(Qt.PointingHandCursor)
         self.btn_add_dir.clicked.connect(self._add_folder)
 
-        self.btn_del_dir = QPushButton("🗑️ Bỏ chọn thư mục")
+        self.btn_del_dir = QPushButton("Bỏ chọn thư mục")
+        self.btn_del_dir.setIcon(get_icon("trash", color="#FFFFFF", size=16))
         self.btn_del_dir.setCursor(Qt.PointingHandCursor)
         self.btn_del_dir.clicked.connect(self._remove_folder)
 
-        self.btn_scan_now = QPushButton("🔍 Quét an ninh ngay")
+        self.btn_scan_now = QPushButton("Quét an ninh ngay")
+        self.btn_scan_now.setIcon(get_icon("scan-search", color="#FFFFFF", size=16))
         self.btn_scan_now.setCursor(Qt.PointingHandCursor)
         self.btn_scan_now.setStyleSheet(f"""
             QPushButton {{
@@ -90,6 +95,40 @@ class DataProtectionPage(QWidget):
         self.list_dirs.setFixedHeight(75)
         self.list_dirs.setStyleSheet(f"background-color: #0D1828; border: 1px solid {BORDER}; border-radius: 6px;")
         top_layout.addWidget(self.list_dirs)
+
+        # Cấu hình thư mục loại trừ minh bạch (Exclude Dirs)
+        excl_hdr = QHBoxLayout()
+        lbl_excl = QLabel("THƯ MỤC LOẠI TRỪ MINH BẠCH (EXCLUDE DIRS)")
+        lbl_excl.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {TEXT_SECONDARY};")
+        excl_hdr.addWidget(lbl_excl)
+        excl_hdr.addStretch()
+
+        self.btn_add_excl = QPushButton("Thêm loại trừ")
+        self.btn_add_excl.setIcon(get_icon("plus", color=TEXT_PRIMARY, size=14))
+        self.btn_add_excl.setCursor(Qt.PointingHandCursor)
+        self.btn_add_excl.clicked.connect(self._add_exclude_folder)
+
+        self.btn_del_excl = QPushButton("Bỏ loại trừ")
+        self.btn_del_excl.setIcon(get_icon("trash", color=TEXT_PRIMARY, size=14))
+        self.btn_del_excl.setCursor(Qt.PointingHandCursor)
+        self.btn_del_excl.clicked.connect(self._remove_exclude_folder)
+
+        excl_hdr.addWidget(self.btn_add_excl)
+        excl_hdr.addWidget(self.btn_del_excl)
+        top_layout.addLayout(excl_hdr)
+
+        self.list_exclude_dirs = QListWidget()
+        self.list_exclude_dirs.setFixedHeight(58)
+        self.list_exclude_dirs.setStyleSheet(f"background-color: #0D1828; border: 1px solid {BORDER}; border-radius: 6px;")
+        top_layout.addWidget(self.list_exclude_dirs)
+
+        lbl_scope_note = QLabel(
+            "Phạm vi thực tế: chỉ giám sát các thư mục bảo vệ ở trên và ổ USB di động (bỏ qua thư mục loại trừ, vùng cách ly và tệp DB/log nội bộ). "
+            "Khởi động lại Agent sau khi thay đổi danh sách thư mục để Watchdog áp dụng."
+        )
+        lbl_scope_note.setWordWrap(True)
+        lbl_scope_note.setStyleSheet(f"font-size: 11px; color: {TEXT_MUTED};")
+        top_layout.addWidget(lbl_scope_note)
 
         # Progress bar
         self.progress_bar = QProgressBar()
@@ -139,9 +178,19 @@ class DataProtectionPage(QWidget):
 
     def refresh_dirs(self):
         self.list_dirs.clear()
+        self.list_exclude_dirs.clear()
         cfg = self.settings.get_config()
         for d in cfg.get("watch_dirs", []):
-            self.list_dirs.addItem(f"📁 {d}")
+            exists = Path(d).is_dir()
+            suffix = "" if exists else "  [KHÔNG TỒN TẠI]"
+            item = QListWidgetItem(get_icon("folder", color=ACCENT if exists else WARNING, size=18), f"{d}{suffix}")
+            item.setData(Qt.UserRole, d)
+            self.list_dirs.addItem(item)
+
+        for ex in cfg.get("exclude_dirs", []):
+            item = QListWidgetItem(get_icon("folder", color=TEXT_MUTED, size=16), ex)
+            item.setData(Qt.UserRole, ex)
+            self.list_exclude_dirs.addItem(item)
 
     def _add_folder(self):
         folder = QFileDialog.getExistingDirectory(self, "Chọn thư mục bảo vệ")
@@ -152,14 +201,28 @@ class DataProtectionPage(QWidget):
     def _remove_folder(self):
         item = self.list_dirs.currentItem()
         if item:
-            folder = item.text().replace("📁 ", "").strip()
+            folder = item.data(Qt.UserRole) or item.text().strip()
             self.settings.remove_watch_dir(folder)
+            self.refresh_dirs()
+
+    def _add_exclude_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Chọn thư mục loại trừ giám sát")
+        if folder:
+            self.settings.add_exclude_dir(folder)
+            self.refresh_dirs()
+
+    def _remove_exclude_folder(self):
+        item = self.list_exclude_dirs.currentItem()
+        if item:
+            folder = item.data(Qt.UserRole) or item.text().strip()
+            self.settings.remove_exclude_dir(folder)
             self.refresh_dirs()
 
     def _toggle_scan(self):
         if self.worker and self.worker.isRunning():
             self.worker.cancel()
-            self.btn_scan_now.setText("🔍 Quét an ninh ngay")
+            self.btn_scan_now.setText("Quét an ninh ngay")
+            self.btn_scan_now.setIcon(get_icon("scan-search", color="#FFFFFF", size=16))
             self.lbl_scan_status.setText("Trạng thái: Đã hủy quét.")
             self.progress_bar.setVisible(False)
             return
@@ -173,10 +236,15 @@ class DataProtectionPage(QWidget):
         self.table_findings.setRowCount(0)
         self.progress_bar.setValue(0)
         self.progress_bar.setVisible(True)
-        self.btn_scan_now.setText("⏹️ Dừng quét")
+        self.btn_scan_now.setText("Dừng quét")
+        self.btn_scan_now.setIcon(get_icon("x", color="#FFFFFF", size=16))
         self.lbl_scan_status.setText("Đang chuẩn bị quét danh sách tệp...")
 
-        self.worker = ScanWorker(dirs, max_file_mb=cfg.get("max_file_mb", 20))
+        self.worker = ScanWorker(
+            dirs,
+            max_file_mb=cfg.get("max_file_mb", 20),
+            exclude_dirs=cfg.get("exclude_dirs", []),
+        )
         self.worker.progress.connect(self._on_progress)
         self.worker.finding.connect(self._on_finding)
         self.worker.scan_finished.connect(self._on_finished)
@@ -226,9 +294,11 @@ class DataProtectionPage(QWidget):
 
     def _on_finished(self, total: int, findings: int):
         self.progress_bar.setValue(100)
-        self.btn_scan_now.setText("🔍 Quét an ninh ngay")
+        self.btn_scan_now.setText("Quét an ninh ngay")
+        self.btn_scan_now.setIcon(get_icon("scan-search", color="#FFFFFF", size=16))
         self.lbl_scan_status.setText(f"Hoàn thành: Đã quét {total} tệp, phát hiện {findings} tệp có dữ liệu nhạy cảm.")
 
     def _on_error(self, err: str):
-        self.btn_scan_now.setText("🔍 Quét an ninh ngay")
+        self.btn_scan_now.setText("Quét an ninh ngay")
+        self.btn_scan_now.setIcon(get_icon("scan-search", color="#FFFFFF", size=16))
         self.lbl_scan_status.setText(f"Lỗi: {err}")

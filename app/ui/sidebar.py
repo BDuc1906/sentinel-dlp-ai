@@ -1,6 +1,6 @@
 """Sidebar: Thanh điều hướng phong cách Modern Enterprise EDR với nhận diện thương hiệu Sentinel DLP AI."""
 from pathlib import Path
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -11,6 +11,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from app.theme.icons import (
+    COLOR_ACTIVE,
+    COLOR_DEFAULT,
+    get_icon,
+    get_pixmap,
+)
 from app.theme.palette import (
     ACCENT,
     BG_SIDEBAR,
@@ -27,15 +33,15 @@ class Sidebar(QFrame):
     about_requested = Signal()
 
     NAV_ITEMS = [
-        ("📊", "Tổng quan", 0),
-        ("📁", "Bảo vệ dữ liệu", 1),
-        ("🖥️", "Giám sát hệ thống", 2),
-        ("⚡", "Rủi ro & UEBA ML", 3),
-        ("🤖", "Trợ lý AI (Qwen)", 4),
-        ("🚨", "Xử lý sự cố", 5),
-        ("🔒", "Vùng cách ly", 6),
-        ("📈", "Báo cáo & Kiểm toán", 7),
-        ("⚙️", "Cài đặt hệ thống", 8),
+        ("dashboard", "Tổng quan", 0),
+        ("shield-check", "Bảo vệ dữ liệu", 1),
+        ("monitor", "Giám sát hệ thống", 2),
+        ("brain-circuit", "Rủi ro & UEBA ML", 3),
+        ("bot", "Trợ lý AI (Qwen)", 4),
+        ("shield-alert", "Xử lý sự cố", 5),
+        ("quarantine", "Vùng cách ly", 6),
+        ("reports", "Báo cáo & Kiểm toán", 7),
+        ("settings", "Cài đặt hệ thống", 8),
     ]
 
     def __init__(self, parent=None):
@@ -55,15 +61,13 @@ class Sidebar(QFrame):
 
         # Logo Icon
         self.lbl_logo_img = QLabel()
-        logo_path = Path("resources/branding/logo-symbol.png")
-        if not logo_path.exists():
-            logo_path = Path("resources/icons/app_icon.png")
-        if logo_path.exists():
-            pix = QPixmap(str(logo_path)).scaled(36, 36, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            self.lbl_logo_img.setPixmap(pix)
-        else:
-            self.lbl_logo_img.setText("🛡️")
-            self.lbl_logo_img.setStyleSheet("font-size: 24px;")
+        logo_pix = get_pixmap("logo", size=36)
+        if logo_pix.isNull():
+            from shared.paths import get_resource_path
+            logo_path = get_resource_path("resources", "branding", "logo-symbol.png")
+            if logo_path.exists():
+                logo_pix = QPixmap(str(logo_path)).scaled(36, 36, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        self.lbl_logo_img.setPixmap(logo_pix)
         brand_layout.addWidget(self.lbl_logo_img)
 
         # Brand Text
@@ -90,17 +94,19 @@ class Sidebar(QFrame):
         layout.addWidget(sep)
         layout.addSpacing(4)
 
-        # 2. Navigation Buttons
+        # 2. Navigation Buttons (Lucide Outline Icons)
         self.btn_group = QButtonGroup(self)
         self.btn_group.setExclusive(True)
         self.buttons = []
 
-        for icon, label, idx in self.NAV_ITEMS:
-            btn = QPushButton(f"  {icon}   {label}")
+        for icon_name, label, idx in self.NAV_ITEMS:
+            btn = QPushButton(f"  {label}")
             btn.setObjectName("NavBtn")
             btn.setProperty("class", "NavBtn")
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
+            btn.setIcon(get_icon(icon_name, color=COLOR_DEFAULT, size=20))
+            btn.setIconSize(QSize(20, 20))
 
             # Styling với hiệu ứng hover và active indicator bên trái
             btn.setStyleSheet(f"""
@@ -131,6 +137,7 @@ class Sidebar(QFrame):
             layout.addWidget(btn)
 
         self.btn_group.idClicked.connect(self._on_btn_clicked)
+        self._update_icon_colors(0)
         self.buttons[0].setChecked(True)
 
         layout.addStretch()
@@ -146,20 +153,30 @@ class Sidebar(QFrame):
             }}
         """)
         footer_layout = QVBoxLayout(footer_frame)
-        footer_layout.setContentsMargins(6, 6, 6, 6)
+        footer_layout.setContentsMargins(8, 6, 8, 6)
         footer_layout.setSpacing(3)
 
-        lbl_f1 = QLabel("🔒 ZERO RAW LEAK")
-        lbl_f1.setStyleSheet(f"font-size: 9.5px; font-weight: 700; color: {TEXT_MUTED};")
+        badge_row = QHBoxLayout()
+        badge_row.setSpacing(6)
+        lbl_badge_icon = QLabel()
+        lbl_badge_icon.setPixmap(get_pixmap("shield-check", color=ACCENT, size=14))
+        lbl_f1 = QLabel("ZERO RAW LEAK")
+        lbl_f1.setStyleSheet(f"font-size: 10px; font-weight: 700; color: {TEXT_MUTED}; letter-spacing: 0.5px;")
+        badge_row.addWidget(lbl_badge_icon)
+        badge_row.addWidget(lbl_f1)
+        badge_row.addStretch()
+
         lbl_f2 = QLabel("100% Cục bộ & Riêng tư")
         lbl_f2.setStyleSheet("font-size: 11px; color: #34D399; font-weight: 600;")
 
-        footer_layout.addWidget(lbl_f1)
+        footer_layout.addLayout(badge_row)
         footer_layout.addWidget(lbl_f2)
         layout.addWidget(footer_frame)
 
         # About Button
-        btn_about = QPushButton("ℹ️  Giới thiệu phần mềm")
+        btn_about = QPushButton(" Giới thiệu phần mềm")
+        btn_about.setIcon(get_icon("info", color=TEXT_MUTED, size=15))
+        btn_about.setIconSize(QSize(15, 15))
         btn_about.setCursor(Qt.PointingHandCursor)
         btn_about.setStyleSheet(f"""
             QPushButton {{
@@ -168,7 +185,7 @@ class Sidebar(QFrame):
                 color: {TEXT_MUTED};
                 font-size: 11px;
                 text-align: left;
-                padding: 4px 6px;
+                padding: 6px 8px;
             }}
             QPushButton:hover {{
                 color: {ACCENT};
@@ -177,9 +194,19 @@ class Sidebar(QFrame):
         btn_about.clicked.connect(self.about_requested.emit)
         layout.addWidget(btn_about)
 
+    def _update_icon_colors(self, active_idx: int):
+        for i, btn in enumerate(self.buttons):
+            icon_name = self.NAV_ITEMS[i][0]
+            if i == active_idx:
+                btn.setIcon(get_icon(icon_name, color=COLOR_ACTIVE, size=20))
+            else:
+                btn.setIcon(get_icon(icon_name, color=COLOR_DEFAULT, size=20))
+
     def _on_btn_clicked(self, page_id: int):
+        self._update_icon_colors(page_id)
         self.page_changed.emit(page_id)
 
     def set_active_page(self, index: int):
         if 0 <= index < len(self.buttons):
             self.buttons[index].setChecked(True)
+            self._update_icon_colors(index)

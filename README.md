@@ -1,4 +1,4 @@
-# SENTINEL DLP AI — Enterprise Data Defense v2.0
+# SENTINEL DLP AI — Enterprise Data Defense v2.2
 ### Local AI Security Agent for Personal Data Protection and Risky Behavior Detection on Windows
 
 <p align="center">
@@ -11,31 +11,23 @@
 
 ---
 
-## 🌟 Điểm nổi bật của Phiên bản 2.0 (Enterprise SOC Edition)
+## 🌟 Điểm nổi bật kỹ thuật
 
-1. **Giao diện Desktop Chuyên nghiệp (Dark SOC Theme):**
-   - Xây dựng hoàn toàn trên **PySide6 (Qt for Python)** theo phong cách điều hành an ninh mạng hiện đại (**Enterprise Cybersecurity Dashboard**).
-   - Tông màu chuẩn mực: Nền chính `#0B1220`, Sidebar `#111C2E`, Thẻ thông tin `#172337`, Màu nhấn Cyan `#22D3EE`.
-   - **Tối ưu hóa độ trễ:** Ứng dụng mô hình **Lazy Loading Pattern**; thời gian mở ứng dụng (**Startup Latency**) đạt $< 350\text{ ms}$, chuyển trang $< 15\text{ ms}$.
-   - Tích hợp hiệu ứng mượt mà: Đèn nháy `PulseDot` trạng thái Agent, hiệu ứng nhảy số `QVariantAnimation` trên thẻ KPI, đồng hồ đo rủi ro `RiskScoreGauge`, và thông báo nổi `ToastNotification`.
+1. **Giao diện Desktop Dark SOC (PySide6 + Lazy Loading + Cache):**
+   - Giao diện PySide6 Dark SOC gồm 9 phân hệ: Dashboard (chẩn đoán sức khỏe từng cảm biến & giới hạn kỹ thuật), Quét bảo vệ dữ liệu (`exclude_dirs`), Giám sát sự kiện & tab Kiểm toán (`audit_logs`), Ma trận luật & UEBA, Trợ lý AI Streaming, Trung tâm phê duyệt HITL, Quarantine Vault (SHA-256), Báo cáo kiểm toán và Cài đặt + Cập nhật an toàn (HTTPS + SHA-256 + Authenticode + Rollback).
 
-2. **Động cơ Rủi ro 2 Tầng & Nguyên lý Tối thượng của Luật (Deterministic Rule Supremacy):**
-   - **Tầng 1 (Luật xác định R01 - R10):** Phát hiện nhanh dưới $5\text{ ms}$, dựa trên bằng chứng kỹ thuật và kiểm toán toán học.
-   - **Tầng 2 (Mô hình Ngôn ngữ Lớn Cục bộ Qwen qua Ollama):** Đóng vai trò làm giàu ngữ cảnh (**Advisory Layer**). LLM chỉ được phép vi chỉnh rủi ro trong biên độ $\pm 15$ điểm và **bị ngăn chặn toán học không được phép hạ điểm vi phạm xuống dưới ngưỡng phát hiện hoặc dập tắt vi phạm luật**.
-   - Bất đồng bộ hóa hoàn toàn: Tách việc gọi Ollama vào luồng worker ngầm, ngăn chặn hiện tượng treo vòng lặp sự kiện của Agent.
+2. **Động cơ Rủi ro Kết hợp 3 Tầng & Tương quan Chuỗi Sự kiện (`agent/correlator.py`):**
+   - **Tầng 1 (Deterministic Rule Engine R01–R11)** giữ nguyên tắc *Deterministic Rule Supremacy*.
+   - **Tầng 2 (UEBA Isolation Forest 20D)** với hiệu chuẩn bách phân vị $p_{50}, p_{05}, p_{01}$.
+   - **Tầng 3 (Hybrid Fusion + SequenceCorrelator)** liên kết chuỗi đa sự kiện trong cửa sổ 300s (C01–C04), phân cấp 4 mức `low` / `medium` / `high` / `critical`, xuất lý do và độ tin cậy `confidence`.
 
-3. **Học máy Hành vi Người dùng UEBA V2.0 (Isolation Forest):**
-   - Vector đặc trưng 20 chiều chuẩn hóa: Mã hóa chu kỳ thời gian góc quay Sin/Cos (Giờ trong ngày, Thứ trong tuần), vận tốc thao tác tệp tin trong cửa sổ trượt 60 giây, tỷ lệ dữ liệu nhạy cảm, độ hỗn loạn Shannon Entropy, và thao tác ghi USB.
-   - **Hiệu chuẩn Bách phân vị Thực nghiệm (Empirical Percentile Calibration):** Sử dụng các mốc phân vị $p_{50}$ (Trung vị), $p_{05}$ và $p_{01}$ để ánh xạ hàm quyết định sang thang điểm rủi ro $[0, 100]$ mượt mà, loại bỏ báo động giả do dữ liệu lệch phân phối.
-   - Giao diện điều hành UEBA chuyên sâu: Trực quan hóa đặc trưng, theo dõi nhật ký bất thường R11, và quản lý huấn luyện liên tục thông qua worker nền không nghẽn UI.
+3. **Trợ lý AI Cục bộ an toàn với AI Agent Harness 8 lớp & Streaming:**
+   - Gói điều phối `ai/` bảo vệ Local Ollama (`qwen3.5:4b`) bằng 8 lớp backend: `InputValidator`, `ContextManager` (`<untrusted_evidence>`), `PolicyEngine`, `ToolRegistry` (7 công cụ Read-Only + `propose_response_action` HITL), `ExecutionController` (Timeout/Retry/Cancel), `SafetyGuard` (chống bypass 8.3 & bảo vệ hệ thống), `OutputValidator`, và `HarnessAuditLogger`.
+   - Hỗ trợ NDJSON Streaming (`think=False`, `num_ctx=2048`, `keep_alive=10m`), nút Dừng sinh và theo dõi CPU/GPU offload (`/api/ps`).
 
-4. **Vùng Cách ly Mật mã Toàn vẹn (SHA-256 Cryptographic Vault):**
-   - Băm SHA-256 từng khối 64KB trước khi cách ly, gán mã định danh bảo mật UUID4.
-   - Cơ chế xác thực chống giả mạo (**Anti-Tampering Verification**): Đối chiếu lại băm SHA-256 trước khi khôi phục; từ chối phục hồi nếu tệp tin bị chỉnh sửa trái phép.
-   - Cơ chế can thiệp có con người giám sát (**Human-in-the-Loop**): Mọi hành động cách ly hoặc dừng tiến trình chỉ thực thi khi người dùng phê duyệt trên giao diện.
-
-5. **Chính sách Không lưu trữ Dữ liệu Cá nhân Thô (Zero Raw PII Storage):**
-   - 100% dữ liệu nhạy cảm (CCCD, Thẻ tín dụng, Token, Mật khẩu) được che giấu (`masking`) trước khi ghi nhận vào SQLite. Không có dữ liệu cá nhân nào bị rò rỉ ra ngoài máy tính.
+4. **Vùng Cách ly Toàn vẹn SHA-256 Hai Chiều & Chính sách Zero Raw PII Storage:**
+   - Kiểm tra SHA-256 trước và sau di chuyển (khi cách ly và khi khôi phục) kèm cơ chế tự rollback và khôi phục trạng thái sau crash SQLite Schema v3.
+   - Che giấu 100% chuỗi PII/Secret thô trước khi lưu SQLite/log hoặc gửi tới LLM.
 
 ---
 
@@ -84,7 +76,7 @@
 ## 🚀 Cài đặt & Khởi chạy (Windows 10 / 11)
 
 ### 1. Chuẩn bị Môi trường
-- Cài đặt **Python 3.11+** (Đánh dấu chọn *Add python.exe to PATH*).
+- Cài đặt **Python 3.11+** (CI tự động kiểm thử trên **Python 3.13**; tương thích **Python 3.14**, giao diện thuần PySide6 — không phụ thuộc Streamlit).
 - Cài đặt **[Ollama for Windows](https://ollama.com)** và tải mô hình AI cục bộ:
   ```powershell
   ollama pull qwen3.5:4b
@@ -101,8 +93,9 @@ pip install -r requirements.txt
 ### 3. Khởi chạy Ứng dụng Desktop PySide6
 Nhấp đúp vào **`run_app.bat`** (hoặc chạy lệnh `python run_app.py`).
 
-### 4. Đóng gói Ứng dụng Thành tệp `.exe` Độc lập (PyInstaller)
-Nhấp đúp vào **`build.bat`** để tạo bộ cài đặt Portable đặt tại thư mục `dist\SentinelDLP\SentinelDLP.exe`.
+### 4. Đóng gói & Phát hành An toàn (PyInstaller + Inno Setup + Checksums)
+- Nhấp đúp **`packaging\build_installer.bat`** hoặc chạy `pyinstaller dlp_agent.spec --noconfirm` để build 2 tệp thực thi (`SentinelDLP.exe` + `SentinelAgent.exe`) trong `dist\SentinelDLP\`.
+- Quy trình CI/CD ([ci.yml](.github/workflows/ci.yml)) tự động chạy `ruff`, `mypy`, `bandit`, `pip-audit`, bộ test đầy đủ, đóng gói PyInstaller và xuất mã băm kiểm chứng `SHA256SUMS.txt`. Hỗ trợ kiểm tra chữ ký Authenticode khi phân phối chứng chỉ ký số nội bộ/thương mại (`updater.require_authenticode`).
 
 ---
 
@@ -111,20 +104,30 @@ Nhấp đúp vào **`build.bat`** để tạo bộ cài đặt Portable đặt t
 Hệ thống đi kèm bộ kiểm thử tự động toàn diện và các kịch bản thực nghiệm đo lường hiệu năng:
 
 ```powershell
-# Chạy toàn bộ 51 bài kiểm thử tự động (Unit & Integration Tests)
-python -m unittest discover tests
+# Chạy toàn bộ bộ kiểm thử tự động (kiểm soát ResourceWarning SQLite)
+python -W error::ResourceWarning -m unittest discover -s tests -t . -v
 
-# Đánh giá độ chính xác của mô hình học máy UEBA trên 100 kịch bản thực nghiệm
-python eval/ueba_evaluate.py
+# Đánh giá PII trên corpus tệp thực đa định dạng (CSV, JSON, .env, .log, .pem, TXT)
+python -m eval.evaluate_pii_independent
 
-# Khởi chạy menu kịch bản tấn công giả lập để demo trước Hội đồng
-python scripts/demo_scenarios.py
+# Đối sánh 3 chế độ phát hiện rủi ro (Rule-Only vs UEBA-Only vs Hybrid 3-Tier)
+python -m eval.benchmark_hybrid
+
+# Kiểm định an toàn, quyền riêng tư và công cụ AI Harness (Evaluation Harness)
+python -m ai.evaluation.evaluator --mode deterministic
+
+# Đo tài nguyên, độ trễ toàn hệ thống & Soak test Windows
+python -m eval.benchmark_system
+python -m eval.soak_test_windows --duration-sec 4
+python -m eval.validate_mvp
 ```
 
 ---
 
 ## 📚 Tài liệu Đi kèm Đồ án
 
+- [Mô hình Đe dọa & Ranh giới Tin cậy (docs/THREAT_MODEL.md)](docs/THREAT_MODEL.md)
+- [Giới hạn Kỹ thuật Cảm biến (docs/SENSOR_LIMITATIONS.md)](docs/SENSOR_LIMITATIONS.md)
 - [Sổ tay Hướng dẫn Sử dụng (USER_GUIDE.md)](USER_GUIDE.md)
 - [Tài liệu Kiến trúc Kỹ thuật (ARCHITECTURE.md)](ARCHITECTURE.md)
 - [Chính sách Bảo vệ Dữ liệu & Quyền Riêng tư (PRIVACY.md)](PRIVACY.md)

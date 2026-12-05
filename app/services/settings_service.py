@@ -1,15 +1,21 @@
 """SettingsService: Quản lý đọc, ghi và kiểm tra tính hợp lệ của cấu hình config.json."""
 import json
+import os
 import shutil
+import sys
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from agent.config import DEFAULTS, load_config
+from shared.paths import ensure_user_config, get_app_dir, get_data_dir, is_frozen
 
 
 class SettingsService:
-    def __init__(self, config_path: str = "config.json"):
-        self.config_path = Path(config_path).resolve()
+    def __init__(self, config_path: Optional[str] = None):
+        if config_path:
+            self.config_path = Path(config_path).resolve()
+        else:
+            self.config_path = ensure_user_config()
 
     def get_config(self) -> Dict[str, Any]:
         """Tải cấu hình hiện tại kết hợp giá trị mặc định."""
@@ -68,6 +74,94 @@ class SettingsService:
             return True
         return False
 
+    def add_exclude_dir(self, dir_path: str) -> bool:
+        """Thêm thư mục vào danh sách loại trừ giám sát."""
+        cfg = self.get_config()
+        p = str(Path(dir_path).resolve())
+        excl = [str(Path(d).resolve()) for d in cfg.get("exclude_dirs", [])]
+        if p not in excl:
+            excl.append(p)
+            cfg["exclude_dirs"] = excl
+            self.save_config(cfg)
+            return True
+        return False
+
+    def remove_exclude_dir(self, dir_path: str) -> bool:
+        """Xóa thư mục khỏi danh sách loại trừ."""
+        cfg = self.get_config()
+        p = str(Path(dir_path).resolve())
+        excl = [str(Path(d).resolve()) for d in cfg.get("exclude_dirs", [])]
+        if p in excl:
+            excl.remove(p)
+            cfg["exclude_dirs"] = excl
+            self.save_config(cfg)
+            return True
+        return False
+
+    def get_suggested_protected_dirs(self) -> List[Dict[str, Any]]:
+        """Trả về danh sách thư mục người dùng gợi ý cho trình hướng dẫn chọn vùng bảo vệ."""
+        cfg = self.get_config()
+        current = {os.path.normcase(str(Path(d).resolve())) for d in cfg.get("watch_dirs", [])}
+        candidates = [
+            ("Tài liệu cá nhân (Documents)", Path.home() / "Documents"),
+            ("Màn hình chính (Desktop)", Path.home() / "Desktop"),
+            ("Tệp tải xuống (Downloads)", Path.home() / "Downloads"),
+            ("Đồng bộ đám mây (OneDrive)", Path.home() / "OneDrive"),
+            ("Vùng thử nghiệm (Sandbox)", get_data_dir() / "data" / "sandbox"),
+        ]
+        out: List[Dict[str, Any]] = []
+        seen_paths = set()
+        for label, raw_p in candidates:
+            try:
+                rp = raw_p.resolve()
+            except Exception:
+                continue
+            key = os.path.normcase(str(rp))
+            if key in seen_paths or not rp.exists() or not rp.is_dir():
+                continue
+            seen_paths.add(key)
+            out.append({
+                "label": label,
+                "path": str(rp),
+                "already_watched": key in current,
+            })
+        return out
+
+    def get_folder_coverage_status(self) -> List[Dict[str, Any]]:
+        """Kiểm tra trạng thái thực tế của từng thư mục bảo vệ và loại trừ."""
+        cfg = self.get_config()
+        excl_norm = {os.path.normcase(str(Path(d).resolve())) for d in cfg.get("exclude_dirs", [])}
+        rows: List[Dict[str, Any]] = []
+        for raw_d in cfg.get("watch_dirs", []):
+            p = Path(raw_d)
+            p_norm = os.path.normcase(str(p.resolve()))
+            if not p.exists() or not p.is_dir():
+                st, btype, reason = "KHÔNG TỒN TẠI", "danger", "Đường dẫn chưa tồn tại trên đĩa"
+            elif p_norm in excl_norm:
+                st, btype, reason = "BỊ LOẠI TRỪ", "warning", "Đang nằm đồng thời trong exclude_dirs"
+            elif not os.access(str(p), os.R_OK):
+                st, btype, reason = "THIẾU QUYỀN", "danger", "Không có quyền đọc thư mục"
+            else:
+                st, btype, reason = "ĐANG BẢO VỆ", "safe", "Sẵn sàng giám sát thời gian thực"
+            rows.append({
+                "path": str(p),
+                "role": "watch",
+                "status": st,
+                "badge_type": btype,
+                "reason": reason,
+            })
+        for raw_e in cfg.get("exclude_dirs", []):
+            p = Path(raw_e)
+            exists = p.exists() and p.is_dir()
+            rows.append({
+                "path": str(p),
+                "role": "exclude",
+                "status": "LOẠI TRỪ" if exists else "KHÔNG TỒN TẠI",
+                "badge_type": "neutral",
+                "reason": "Bỏ qua khi quét & giám sát tệp" if exists else "Thư mục loại trừ chưa tồn tại",
+            })
+        return rows
+
     # ================= Khởi động cùng Windows (Startup with Windows) =================
     REG_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
     APP_NAME = "SentinelDLPAgent"
@@ -87,18 +181,18 @@ class SettingsService:
 
     def set_startup_enabled(self, enable: bool) -> bool:
         """Bật/tắt tự động khởi động cùng Windows qua Registry."""
-        import sys
         if sys.platform != "win32":
             return False
         import winreg
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.REG_RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
                 if enable:
-                    # Trỏ vào pythonw.exe và file run_app.py
-                    root = self.config_path.parent
-                    run_script = root / "run_app.py"
-                    pyw_bin = sys.executable.replace("python.exe", "pythonw.exe")
-                    cmd = f'"{pyw_bin}" "{run_script}"'
+                    if is_frozen():
+                        cmd = f'"{sys.executable}" --minimized'
+                    else:
+                        run_script = get_app_dir() / "run_app.py"
+                        pyw_bin = sys.executable.replace("python.exe", "pythonw.exe")
+                        cmd = f'"{pyw_bin}" "{run_script}" --minimized'
                     winreg.SetValueEx(key, self.APP_NAME, 0, winreg.REG_SZ, cmd)
                 else:
                     try:

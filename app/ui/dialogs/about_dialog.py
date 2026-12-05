@@ -45,13 +45,14 @@ class AboutDialog(QDialog):
         header_box.setSpacing(16)
 
         logo_lbl = QLabel()
-        logo_path = Path("resources/branding/logo-symbol.png")
-        if logo_path.exists():
-            pix = QPixmap(str(logo_path)).scaled(64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            logo_lbl.setPixmap(pix)
-        else:
-            logo_lbl.setText("🛡️")
-            logo_lbl.setStyleSheet(f"font-size: 40px; color: {ACCENT};")
+        from app.theme.icons import get_pixmap
+        logo_pix = get_pixmap("logo", size=64)
+        if logo_pix.isNull():
+            from shared.paths import get_resource_path
+            logo_path = get_resource_path("resources", "branding", "logo-symbol.png")
+            if logo_path.exists():
+                logo_pix = QPixmap(str(logo_path)).scaled(64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        logo_lbl.setPixmap(logo_pix)
         header_box.addWidget(logo_lbl)
 
         title_box = QVBoxLayout()
@@ -60,7 +61,8 @@ class AboutDialog(QDialog):
         lbl_name.setStyleSheet(f"font-size: 20px; font-weight: 800; color: {TEXT_PRIMARY}; letter-spacing: 0.5px;")
         lbl_sub = QLabel("Enterprise Data Defense & Local Threat Hunting")
         lbl_sub.setStyleSheet(f"font-size: 12px; color: {ACCENT}; font-weight: 600;")
-        lbl_ver = QLabel("Phiên bản: 2.0.0 (Enterprise SOC Edition)")
+        from shared.version import APP_VERSION
+        lbl_ver = QLabel(f"Phiên bản: {APP_VERSION} (Enterprise SOC Edition)")
         lbl_ver.setStyleSheet(f"font-size: 11px; color: {TEXT_MUTED};")
 
         title_box.addWidget(lbl_name)

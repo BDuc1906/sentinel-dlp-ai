@@ -4,9 +4,6 @@ psutil>=5.9
 python-docx>=1.1
 openpyxl>=3.1
 
-# Dashboard
-streamlit>=1.35
-
 # Tùy chọn: thông báo desktop (Windows/macOS/Linux)
 plyer>=2.1
 

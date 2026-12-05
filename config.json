@@ -1,5 +1,6 @@
 {
   "watch_dirs": ["data/sandbox"],
+  "exclude_dirs": [],
   "db_path": "data/agent.db",
   "quarantine_dir": "data/quarantine",
   "log_file": "data/agent.log",
@@ -15,6 +16,13 @@
     "model": "qwen3.5:4b",
     "timeout_sec": 90
   },
+  "updater": {
+    "enabled": true,
+    "auto_check": true,
+    "repo": "BDuc1906/sentinel-dlp-ai",
+    "require_authenticode": false,
+    "expected_signer": ""
+  },
   "thresholds": {
     "sens_min": 20,
     "alert_min": 40,
@@ -28,9 +36,10 @@
     "ransom_files": 10
   },
   "trusted_processes": [
-    "explorer.exe", "onedrive.exe", "msmpeng.exe", "searchindexer.exe",
-    "searchprotocolhost.exe", "chrome.exe", "msedge.exe", "firefox.exe",
-    "code.exe", "winword.exe", "excel.exe", "powerpnt.exe", "dropbox.exe",
-    "googledrivefs.exe"
+    "explorer.exe", "msmpeng.exe", "searchindexer.exe", "searchprotocolhost.exe"
+  ],
+  "monitored_apps": [
+    "chrome.exe", "msedge.exe", "firefox.exe",
+    "onedrive.exe", "dropbox.exe", "googledrivefs.exe"
   ]
 }

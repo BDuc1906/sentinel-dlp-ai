@@ -1,4 +1,5 @@
 """DashboardPage: Trung tâm điều hành an ninh dữ liệu (Enterprise Cybersecurity - Dark SOC v2.1)."""
+import time
 from typing import Any, Dict, Optional
 
 from PySide6.QtCore import Qt
@@ -47,8 +48,10 @@ class DashboardPage(QWidget):
         self.agent_ctrl = agent_controller
         self._current_window_sec: Optional[int] = 86400
 
-        # Cache chống nháy giao diện
+        # Cache chống nháy giao diện & tránh tính toán lại Analytics dư thừa khi idle
         self._last_alert_ids: Optional[list] = None
+        self._last_dash_sig: Any = None
+        self._last_dash_refresh_ts: float = 0.0
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -148,24 +151,38 @@ class DashboardPage(QWidget):
     def set_ollama_status(self, is_ready: bool, model_name: str = "qwen3.5:4b"):
         self.protection_health.set_ollama_status(is_ready, model_name)
 
+    def set_ollama_environment(self, env: Dict[str, Any]):
+        self.protection_health.set_ollama_environment(env)
+
     def refresh_data(self, force: bool = False):
-        """Làm mới toàn bộ dữ liệu Dashboard."""
-        # 1. Trạng thái Agent & KPIs
+        """Làm mới dữ liệu Dashboard (bỏ qua tái vẽ Analytics nếu trạng thái DB không đổi)."""
         st = self.db.get_agent_status()
+        alerts = self.db.list_alerts(limit=10)
+        curr_ids = [(a.get("id"), a.get("status")) for a in alerts]
+        last_ev_ts = self.db._events.get_last_event_ts()
+        pending_cnt = len(self.db.list_pending_actions())
+        sig = (
+            self._current_window_sec,
+            st.get("state"),
+            st.get("is_alive"),
+            st.get("dropped_events"),
+            last_ev_ts,
+            pending_cnt,
+            tuple(curr_ids),
+        )
+        now = time.time()
+        if not force and self._last_dash_sig == sig and (now - self._last_dash_refresh_ts) < 25.0:
+            return
+        self._last_dash_sig = sig
+        self._last_dash_refresh_ts = now
+
         analytics = self.db.get_threat_analytics(time_window_sec=self._current_window_sec)
         self.kpi_section.update_kpis(st, analytics)
-
-        # 2. Threat Analytics
         self.threat_analytics.update_analytics(analytics)
 
-        # 3. Protection Health
         health = self.db.get_sensor_health_details()
         self.protection_health.update_health(health)
 
-        # 4. Alerts
-        alerts = self.db.list_alerts(limit=10)
-        curr_ids = [a["id"] for a in alerts]
-        if not force and curr_ids == self._last_alert_ids:
-            return
-        self._last_alert_ids = curr_ids
-        self.recent_alerts.update_alerts(alerts)
+        if force or curr_ids != self._last_alert_ids:
+            self._last_alert_ids = curr_ids
+            self.recent_alerts.update_alerts(alerts)

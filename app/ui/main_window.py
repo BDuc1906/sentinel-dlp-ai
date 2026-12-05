@@ -1,5 +1,7 @@
 """MainWindow: Cửa sổ trung tâm kết nối Sidebar, TitleBar và 9 phân hệ chức năng."""
 from pathlib import Path
+from typing import Optional
+
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
@@ -17,19 +19,12 @@ from app.services.database_service import DatabaseService
 from app.services.notification_service import NotificationService
 from app.services.settings_service import SettingsService
 from app.theme.palette import BG_MAIN
-from app.ui.pages.assistant_page import AssistantPage
 from app.ui.pages.dashboard_page import DashboardPage
-from app.ui.pages.data_protection_page import DataProtectionPage
-from app.ui.pages.incident_center_page import IncidentCenterPage
-from app.ui.pages.quarantine_page import QuarantinePage
-from app.ui.pages.reports_page import ReportsPage
-from app.ui.pages.risk_detection_page import RiskDetectionPage
-from app.ui.pages.settings_page import SettingsPage
-from app.ui.pages.system_monitor_page import SystemMonitorPage
 from app.ui.sidebar import Sidebar
 from app.ui.title_bar import TitleBar
 from app.ui.tray_manager import TrayManager
 from app.workers.ollama_worker import OllamaCheckWorker
+from shared.paths import ensure_user_config, get_app_dir, get_resource_path
 
 
 class MainWindow(QMainWindow):
@@ -45,22 +40,27 @@ class MainWindow(QMainWindow):
         "Cài đặt & Thông số vận hành",
     ]
 
-    def __init__(self, cfg_path: str = "config.json"):
+    def __init__(self, cfg_path: Optional[str] = None):
         super().__init__()
-        self.setWindowTitle("Sentinel DLP AI - Enterprise Data Defense v2.0")
+        self.setWindowTitle("Sentinel DLP AI - Enterprise Data Defense v2.2")
         self.resize(1280, 800)
         self.setMinimumSize(1024, 680)
 
-        # Đặt App Icon
-        icon_path = Path("resources/icons/app_icon.png")
+        # Đặt App Icon từ Bundle
+        icon_path = get_resource_path("resources", "icons", "app_icon.png")
         if icon_path.exists():
             self.setWindowIcon(QIcon(str(icon_path)))
 
+        resolved_cfg_path = str(Path(cfg_path).resolve()) if cfg_path else str(ensure_user_config())
+
         # Khởi tạo các services
-        self.settings_service = SettingsService(cfg_path)
+        self.settings_service = SettingsService(resolved_cfg_path)
         cfg = self.settings_service.get_config()
         self.db_service = DatabaseService(cfg["db_path"], cfg["quarantine_dir"])
-        self.agent_controller = AgentController(project_root=".")
+        self.agent_controller = AgentController(
+            project_root=str(get_app_dir()),
+            config_path=resolved_cfg_path,
+        )
         self.incident_controller = IncidentController(self.db_service, parent=self)
 
         # Widget chính
@@ -98,14 +98,14 @@ class MainWindow(QMainWindow):
         self._pages = [None] * 9
         self._page_factories = [
             lambda: DashboardPage(self.db_service, self.settings_service, self.agent_controller),
-            lambda: DataProtectionPage(self.settings_service),
-            lambda: SystemMonitorPage(self.db_service),
-            lambda: RiskDetectionPage(self.db_service),
-            lambda: AssistantPage(self.db_service),
-            lambda: IncidentCenterPage(self.db_service, self.incident_controller),
-            lambda: QuarantinePage(self.db_service),
-            lambda: ReportsPage(self.db_service),
-            lambda: SettingsPage(self.settings_service),
+            self._create_data_protection_page,
+            self._create_system_monitor_page,
+            self._create_risk_detection_page,
+            self._create_assistant_page,
+            self._create_incident_center_page,
+            self._create_quarantine_page,
+            self._create_reports_page,
+            self._create_settings_page,
         ]
 
         # Khởi tạo trước trang 0 (Dashboard), các trang 1-8 đặt widget giữ chỗ
@@ -118,6 +118,7 @@ class MainWindow(QMainWindow):
         # 4. System Tray & Notification Service
         self._force_quit = False
         self._ollama_worker = None
+        self._update_check_worker = None
         self.tray_manager = TrayManager(self)
         self.notification_service = NotificationService(self.tray_manager.tray)
         self.tray_manager.show_window_requested.connect(self._restore_from_tray)
@@ -131,6 +132,40 @@ class MainWindow(QMainWindow):
         self.timer.start(4000)
 
         self._poll_status()
+        QTimer.singleShot(2500, self._check_updates_silently)
+
+    # ---------- Lazy Page Factory Methods ----------
+    def _create_data_protection_page(self):
+        from app.ui.pages.data_protection_page import DataProtectionPage
+        return DataProtectionPage(self.settings_service)
+
+    def _create_system_monitor_page(self):
+        from app.ui.pages.system_monitor_page import SystemMonitorPage
+        return SystemMonitorPage(self.db_service)
+
+    def _create_risk_detection_page(self):
+        from app.ui.pages.risk_detection_page import RiskDetectionPage
+        return RiskDetectionPage(self.db_service)
+
+    def _create_assistant_page(self):
+        from app.ui.pages.assistant_page import AssistantPage
+        return AssistantPage(self.db_service)
+
+    def _create_incident_center_page(self):
+        from app.ui.pages.incident_center_page import IncidentCenterPage
+        return IncidentCenterPage(self.db_service, self.incident_controller)
+
+    def _create_quarantine_page(self):
+        from app.ui.pages.quarantine_page import QuarantinePage
+        return QuarantinePage(self.db_service)
+
+    def _create_reports_page(self):
+        from app.ui.pages.reports_page import ReportsPage
+        return ReportsPage(self.db_service)
+
+    def _create_settings_page(self):
+        from app.ui.pages.settings_page import SettingsPage
+        return SettingsPage(self.settings_service)
 
     # ---------- Lazy Loading Properties ----------
     def _get_or_create_page(self, index: int) -> QWidget:
@@ -193,7 +228,59 @@ class MainWindow(QMainWindow):
         self.timer.stop()
         if self._ollama_worker and self._ollama_worker.isRunning():
             self._ollama_worker.wait(1000)
+        if self._update_check_worker and self._update_check_worker.isRunning():
+            self._update_check_worker.wait(1000)
+        if self._pages[4] is not None and getattr(self._pages[4], "_check_worker", None):
+            cw = self._pages[4]._check_worker
+            if cw and cw.isRunning():
+                cw.wait(1000)
+        if hasattr(self, "db_service") and self.db_service is not None:
+            self.db_service.close()
         QApplication.quit()
+
+    def _check_updates_silently(self):
+        """Kiểm tra bản cập nhật mới trong luồng nền sau khi UI đã ổn định."""
+        if self._force_quit or not self.isVisible():
+            return
+        cfg = self.settings_service.get_config()
+        upd_cfg = cfg.get("updater", {})
+        if not upd_cfg.get("enabled", True) or not upd_cfg.get("auto_check", True):
+            return
+        if self._update_check_worker and self._update_check_worker.isRunning():
+            return
+        from app.workers.update_worker import UpdateCheckWorker
+        from shared.paths import resolve_data_path
+        from shared.version import APP_VERSION, DEFAULT_UPDATE_REPO
+
+        repo = upd_cfg.get("repo", DEFAULT_UPDATE_REPO)
+        db_path = resolve_data_path(cfg["db_path"]) if cfg.get("db_path") else None
+        self._update_check_worker = UpdateCheckWorker(
+            repo=repo,
+            current_version=APP_VERSION,
+            db_path=db_path,
+            parent=self,
+        )
+        self._update_check_worker.checked.connect(self._on_silent_update_checked)
+        self._update_check_worker.start()
+
+    def _on_silent_update_checked(self, info):
+        if not getattr(info, "available", False):
+            return
+        from app.ui.components.toast import ToastNotification
+        from app.ui.dialogs.update_dialog import UpdateDialog
+
+        toast = ToastNotification(
+            self,
+            f"Có bản cập nhật mới ({info.latest_version})",
+            f"Phiên bản {info.latest_version} ({info.update_type.upper()}) đã sẵn sàng. Vào Cài đặt để cập nhật.",
+            "info",
+        )
+        toast.show_toast()
+        if self.isVisible():
+            cfg = self.settings_service.get_config()
+            repo = cfg.get("updater", {}).get("repo", "")
+            dlg = UpdateDialog(cfg=cfg, repo=repo, initial_info=info, parent=self)
+            dlg.exec()
 
     def _switch_page(self, index: int):
         widget = self._get_or_create_page(index)
@@ -226,10 +313,15 @@ class MainWindow(QMainWindow):
         self._switch_page(self.stack.currentIndex())
 
     def _on_ollama_status_checked(self, available: bool, model: str):
-        """Nhận kết quả từ worker ngầm và cập nhật UI TitleBar cùng Dashboard (không bao giờ khựng UI)."""
+        """Nhận kết quả từ worker ngầm và cập nhật UI TitleBar (không bao giờ khựng UI)."""
         self.title_bar.update_ollama_status(available, model)
-        if self._pages[0] is not None and hasattr(self._pages[0], "set_ollama_status"):
-            self._pages[0].set_ollama_status(available, model)
+
+    def _on_ollama_environment_checked(self, env: dict):
+        """Cập nhật chi tiết 3 lớp môi trường Ollama cho Dashboard và AssistantPage."""
+        if self._pages[0] is not None and hasattr(self._pages[0], "set_ollama_environment"):
+            self._pages[0].set_ollama_environment(env)
+        if self._pages[4] is not None and hasattr(self._pages[4], "update_ollama_environment"):
+            self._pages[4].update_ollama_environment(env)
 
     def _poll_status(self):
         # 1. Kiểm tra trạng thái Agent (từ SQLite)
@@ -247,13 +339,14 @@ class MainWindow(QMainWindow):
                 ollama_model = cfg.get("ollama_model") or ollama_cfg.get("model", "qwen3.5:4b")
                 self._ollama_worker = OllamaCheckWorker(self.agent_controller, ollama_url, ollama_model, self)
                 self._ollama_worker.status_checked.connect(self._on_ollama_status_checked)
+                self._ollama_worker.environment_checked.connect(self._on_ollama_environment_checked)
                 self._ollama_worker.start()
 
         # 3. Thông báo cảnh báo mới nếu bật notify_desktop
         if cfg.get("notify_desktop", True):
             recent_alerts = self.db_service.list_alerts(limit=3)
             for a in recent_alerts:
-                if a.get("severity") in ("high", "medium") and a.get("status") == "open":
+                if a.get("severity") in ("critical", "high", "medium") and a.get("status") == "open":
                     self.notification_service.notify_alert(a)
 
         # 4. Nếu đang ở Dashboard thì refresh KPI nhẹ nhàng

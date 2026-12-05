@@ -1,0 +1,5 @@
+Danh sách mã định danh phiên làm việc:
+UUID: 550e8400-e29b-41d4-a716-446655440000
+Transaction ID: 001203009911
+Order Reference: 9998887776665554
+IMEI thiết bị kiểm thử: 356938035643809

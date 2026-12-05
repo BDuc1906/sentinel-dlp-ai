@@ -1,0 +1,8 @@
+HỒ SƠ BỔ SUNG NHÂN SỰ & TÍCH HỢP API
+1. Nhân sự mới: Phạm Gia Bảo
+   - Mã định danh công dân 048095003217
+   - Điện thoại liên hệ: +84 912 456 789
+   - Địa chỉ: Số 10 ngõ 12 đường Láng Hạ, Phường Thành Công, Quận Ba Đình, Hà Nội
+2. Cấu hình dịch vụ nội bộ:
+   - Authorization: Bearer abcdefghij1234567890ABCDEFGH
+   - Mã số thuế doanh nghiệp: 0109876543

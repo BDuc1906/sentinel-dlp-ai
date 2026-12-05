@@ -21,9 +21,13 @@ class TestAgentTools(unittest.TestCase):
             {"rule": "R02_SENSITIVE_TO_USB", "score": 85, "title": "Ghi tệp PII ra USB", "path": "E:/backup.zip"},
             "high", "Hành vi nghi ngờ rò rỉ dữ liệu qua thiết bị lưu trữ ngoài.", 1
         )
+        db.close_all()
 
         self.db_svc = DatabaseService(self.db_path)
         self.tools = AgentTools(self.db_svc)
+
+    def tearDown(self):
+        self.db_svc.close()
 
     def test_get_alert_detail(self):
         res = self.tools.get_alert_detail(self.aid)
@@ -71,20 +75,30 @@ class TestAgentTools(unittest.TestCase):
 
     def test_tools_definition_schema(self):
         defs = AgentTools.get_tools_definition()
-        self.assertEqual(len(defs), 5)
+        self.assertEqual(len(defs), 8)
         names = {d["function"]["name"] for d in defs}
         expected = {
             "get_alert_detail",
+            "investigate_incident",
             "get_process_info",
             "get_file_events",
             "get_risk_summary",
-            "generate_security_report"
+            "get_sensor_health",
+            "generate_security_report",
+            "propose_response_action",
         }
         self.assertEqual(names, expected)
 
     def test_execute_tool_dispatch(self):
         res = self.tools.execute_tool("get_risk_summary", {})
         self.assertIn("total_events", res)
+
+        inv = self.tools.execute_tool("investigate_incident", {"alert_id": 1})
+        self.assertIn("alert", inv)
+        self.assertIn("hybrid_analysis", inv)
+
+        health = self.tools.execute_tool("get_sensor_health", {})
+        self.assertIsInstance(health, dict)
 
         res_unknown = self.tools.execute_tool("unknown_tool", {})
         self.assertIn("error", res_unknown)

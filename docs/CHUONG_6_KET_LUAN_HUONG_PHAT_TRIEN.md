@@ -6,24 +6,22 @@ Sau 16 tuần nghiên cứu, thiết kế kiến trúc và hiện thực hóa s�
 
 ### 1. Hiện thực hóa thành công Hệ thống Bảo vệ Dữ liệu Cục bộ (Sentinel DLP)
 - **Cơ chế giám sát đa cảm biến (Multi-Sensor Subsystem):** Tích hợp cảm biến tệp tin thời gian thực (`watchdog`), giám sát tiến trình hệ điều hành (`psutil`), bắt sự kiện gắn kết thiết bị ngoại vi USB (`win32 GetDriveTypeW`), và trích xuất chữ viết trong tệp tin hình ảnh qua Windows Runtime OCR (`scripts/ocr_win.ps1`). Cảm biến Clipboard được quy hoạch trong lộ trình nâng cấp tiếp theo.
-- **Bộ nhận diện dữ liệu nhạy cảm chuyên sâu (PII & Secret Engine):** Nhận diện chính xác 11 loại dữ liệu nhạy cảm theo bối cảnh Việt Nam (CCCD, CMND, Số điện thoại, Mã số thuế, Thẻ thanh toán quốc tế) và bí mật lập trình (API Keys, Database Connection Strings, Private Keys) với điểm F1-Score đạt **99.5%** trên tập mẫu kiểm thử định lượng.
-- **Nguyên tắc cốt lõi Zero Raw PII Content Storage:** Nội dung tệp tin phân tích và các giá trị PII nhạy cảm đều được băm SHA-256 có muối hoặc che dấu bằng mặt nạ định dạng trước khi ghi vào cơ sở dữ liệu SQLite WAL; chỉ có đường dẫn tệp tin và định danh tiến trình được lưu giữ trong nhật ký phục vụ công tác kiểm toán sự cố.
+- **Bộ nhận diện dữ liệu nhạy cảm chuyên sâu (PII & Secret Engine):** Nhận diện chính xác 12 loại dữ liệu nhạy cảm theo bối cảnh Việt Nam (CCCD, CMND, Số điện thoại, Mã số thuế, Thẻ thanh toán quốc tế, Địa chỉ VN) và bí mật lập trình (API Keys/JWT/Stripe, Database Connection Strings, Private Keys) với xử lý an toàn định dạng cấu trúc (CSV, JSON) và tệp lỗi/quá lớn.
+- **Nguyên tắc cốt lõi Zero Raw PII Content Storage:** Nội dung tệp tin phân tích và các giá trị PII nhạy cảm đều được che giấu (`mask()`) và kiểm tra lại ở `ContextManager` + `OutputValidator` trước khi ghi vào cơ sở dữ liệu SQLite WAL v3 (`audit_logs`, `events`, `alerts`) hoặc đưa tới LLM.
 
-### 2. Phát triển thành công Động cơ Phân tích Rủi ro 2 Tầng (Hybrid 2-Tier Risk Engine)
-- **Tầng 1 (Deterministic Rule Engine):** Xây dựng bộ 10 tập luật ngữ cảnh (R01 - R10) ánh xạ trực tiếp theo ma trận MITRE ATT&CK (Exfiltration via Removable Media, Data Encrypted for Impact, Masquerading, Ingress Tool Transfer). Luật xác định giữ quyền quyết định tối cao đối với các vi phạm an ninh rõ ràng.
-- **Tầng 2 (Unsupervised Anomaly Detection - UEBA):** Tích hợp thuật toán học không giám sát Isolation Forest trên 6 chiều đặc trưng hành vi, hỗ trợ phát hiện các biến động bất thường ngoài giờ và tốc độ truy cập tệp đột biến. Hỗ trợ cập nhật mô hình học hành vi người dùng cục bộ thông qua công cụ huấn luyện chuyên dụng (`scripts/train_baseline.py`).
-- **Hiệu năng thực nghiệm:** Thực nghiệm đối sánh trên bộ 30 kịch bản mô phỏng kiểm thử hồi quy chứng minh kiến trúc kết hợp đạt **100.0% Precision**, **100.0% Recall** và **100.0% F1-Score** với độ trễ xử lý luật cực thấp (~13.24 ms/sự kiện).
+### 2. Phát triển thành công Động cơ Phân tích Rủi ro 3 Tầng (Hybrid 3-Tier + Sequence Correlator)
+- **Tầng 1 (Deterministic Rule Engine):** Bộ luật ngữ cảnh R01–R11 ánh xạ trực tiếp theo ma trận MITRE ATT&CK với `Deterministic Rule Supremacy`.
+- **Tầng 2 (Unsupervised Anomaly Detection - UEBA):** Thuật toán Isolation Forest trên 20 đặc trưng hành vi (`ueba_features.py`) kèm hiệu chuẩn bách phân vị thực nghiệm.
+- **Tầng 3 (Hybrid Fusion & Sequence Correlator):** Tương quan chuỗi hành vi nhiều bước (`agent/correlator.py`: C01–C04 trong cửa sổ 300s), tính `confidence`, phân loại 4 mức rủi ro (`low`, `medium`, `high`, `critical`) và giải thích nguyên nhân cụ thể; chứng minh vượt trội rõ rệt so với chỉ dùng Luật hoặc chỉ dùng UEBA trong `eval/benchmark_hybrid.py`.
 
-### 3. Tích hợp Trợ lý An toàn Thông tin với Local LLM Agentic OODA Loop
-- Triển khai mô hình ngôn ngữ lớn cục bộ `qwen3.5:4b` qua Ollama chạy hoàn toàn trên máy trạm, mặc định không truyền dữ liệu ra các dịch vụ LLM đám mây công cộng.
-- Thiết lập chu trình tác tử khép kín (Observe - Orient - Decide - Act) với cơ chế Tool Calling an toàn gồm 5 công cụ đọc cục bộ.
-- Phân định rõ vai trò AI: LLM hoạt động ở luồng làm giàu (Enrichment Worker) bất đồng bộ, không chặn vòng lặp chính của Agent, và tuyệt đối **không được phép hạ điểm vi phạm xuống dưới ngưỡng để xóa bỏ cảnh báo mà luật đã xác định**.
-- Thực thi nghiêm ngặt nguyên tắc **Human-in-the-Loop**: Tất cả các hành động can thiệp mang tính phá hủy (cách ly tệp tin vào Quarantine Vault có kiểm tra toàn vẹn SHA-256, tiêu diệt tiến trình độc hại) bắt buộc phải có sự phê duyệt tường minh từ người dùng.
+### 3. Tích hợp Trợ lý AI với AI Agent Harness 8 lớp & Ollama Streaming
+- Triển khai mô hình ngôn ngữ lớn cục bộ `qwen3.5:4b` qua Ollama Streaming (`stream=True`, `think=False`, `keep_alive=10m`, nút Dừng giữa chừng và theo dõi CPU/GPU offload qua `/api/ps`).
+- Bao bọc toàn bộ AI Agent bởi **AI Agent Harness 8 thành phần** (`ai/harness/`) và **8 công cụ an toàn** (7 công cụ chỉ đọc + `propose_response_action` tạo đề xuất `pending` HITL); chặn đứng Prompt Injection, công cụ ngoài allowlist, tác động tới tiến trình hệ thống/Sentinel hoặc dữ liệu DB/Vault nội bộ.
+- Thực thi nghiêm ngặt nguyên tắc **Human-in-the-Loop**: Mọi hành động can thiệp (`quarantine` với kiểm tra SHA-256 hai chiều & atomic rollback, `block_process`) phải được người dùng phê duyệt tại giao diện và ghi nhận đầy đủ vào `audit_logs`.
 
-### 4. Xây dựng Ứng dụng Desktop Chuyên nghiệp (Dark SOC) và Đóng gói Hoàn thiện
-- Giao diện người dùng đồ họa hiện đại trên nền tảng **PySide6 (Qt6)** với chủ đề Dark SOC Cybersecurity, gồm 9 trang chức năng với cơ chế Lazy Loading và tối ưu luồng kiểm tra Ollama bất đồng bộ giúp loại bỏ hoàn toàn hiện tượng khựng lag giao diện.
-- Tích hợp System Tray Icon thu nhỏ chạy nền, thông báo Windows Notification Balloons và cấu hình khởi động cùng hệ điều hành Windows (`HKCU Run`).
-- Đóng gói ứng dụng thành tệp thực thi độc lập (`SentinelDLP.exe`) thông qua PyInstaller, sẵn sàng triển khai trên môi trường Windows 10/11 64-bit.
+### 4. Xây dựng Ứng dụng Desktop Dark SOC, CI/CD & Đóng gói
+- Giao diện người dùng **PySide6 (Qt6)** với 9 phân hệ (bao gồm `SystemMonitorPage` tích hợp trạng thái từng cảm biến + tab `Kiểm toán AI & HITL`, quản lý `exclude_dirs`, kiểm tra cập nhật hỗ trợ SHA-256 + Authenticode + rollback PowerShell).
+- Thiết lập quy trình CI/CD tự động (`.github/workflows/ci.yml`), tài liệu Threat Model (`docs/THREAT_MODEL.md`), giới hạn cảm biến (`docs/SENSOR_LIMITATIONS.md`) và cấu hình đóng gói kép PyInstaller (`SentinelDLP.exe` + `SentinelAgent.exe`).
 
 ---
 

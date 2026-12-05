@@ -33,6 +33,7 @@ RULE_CATALOG = [
     ("R09", "R09_NET_WITH_FILES", "Tiến trình lạ vừa đọc tệp vừa mở socket ra ngoài mạng", "Network Sensor", "Block Process", "critical"),
     ("R10", "R10_HIGH_ENTROPY_ENCRYPTED", "Tệp có độ hỗn loạn Shannon Entropy cao (>7.6/8.0)", "Shannon Entropy", "Ask User", "critical"),
     ("R11", "R11_UEBA_ANOMALY", "Hành vi bất thường ngoài quy luật nền (Isolation Forest)", "UEBA ML Engine", "Ask User", "warning"),
+    ("HYBRID", "HYBRID_BEHAVIOR_CHAIN", "Chuỗi hành vi rủi ro đa giai đoạn (Rule + UEBA + Sequence)", "Hybrid Tier 3", "Ask User", "high"),
 ]
 
 

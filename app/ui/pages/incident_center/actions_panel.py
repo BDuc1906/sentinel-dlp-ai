@@ -41,7 +41,7 @@ class ActionsPanelWidget(QFrame):
         layout.setContentsMargins(16, 10, 16, 10)
         layout.setSpacing(6)
 
-        lbl_hitl = QLabel("⚡ HÀNG ĐỢI PHÊ DUYỆT HÀNH ĐỘNG CAN THIỆP (HUMAN-IN-THE-LOOP)")
+        lbl_hitl = QLabel("HÀNG ĐỢI PHÊ DUYỆT HÀNH ĐỘNG CAN THIỆP (HUMAN-IN-THE-LOOP)")
         lbl_hitl.setStyleSheet(f"font-size: 12px; font-weight: 700; color: {ACCENT};")
         layout.addWidget(lbl_hitl)
 

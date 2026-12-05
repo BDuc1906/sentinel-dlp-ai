@@ -47,8 +47,16 @@ class QuarantinePage(QWidget):
         b_layout.setContentsMargins(18, 14, 18, 14)
         b_layout.setSpacing(6)
 
-        lbl_b1 = QLabel("🔒 VÙNG CÁCH LY AN TOÀN (ISOLATION VAULT)")
+        b_title_box = QHBoxLayout()
+        lbl_vault_icon = QLabel()
+        from app.theme.icons import get_icon, get_pixmap
+        lbl_vault_icon.setPixmap(get_pixmap("quarantine", color="#F59E0B", size=18))
+        lbl_b1 = QLabel("VÙNG CÁCH LY AN TOÀN (ISOLATION VAULT)")
         lbl_b1.setStyleSheet(f"font-size: 13px; font-weight: 700; color: #F59E0B;")
+        b_title_box.addWidget(lbl_vault_icon)
+        b_title_box.addWidget(lbl_b1)
+        b_title_box.addStretch()
+
         lbl_b2 = QLabel(
             "Các tệp nghi vấn (tệp nén chứa PII, tệp bị đổi đuôi che giấu, tệp nghi ngờ mã hóa Ransomware) "
             "sau khi được phê duyệt sẽ được di chuyển vào vùng cách ly an toàn và ngắt quyền thực thi. "
@@ -57,7 +65,7 @@ class QuarantinePage(QWidget):
         lbl_b2.setStyleSheet(f"font-size: 12px; color: {TEXT_SECONDARY}; line-height: 1.4;")
         lbl_b2.setWordWrap(True)
 
-        b_layout.addWidget(lbl_b1)
+        b_layout.addLayout(b_title_box)
         b_layout.addWidget(lbl_b2)
         layout.addWidget(banner)
 
@@ -75,7 +83,8 @@ class QuarantinePage(QWidget):
         header_box.addWidget(lbl_table)
         header_box.addStretch()
 
-        self.btn_refresh = QPushButton("🔄 Làm mới Vault")
+        self.btn_refresh = QPushButton("Làm mới Vault")
+        self.btn_refresh.setIcon(get_icon("refresh-cw", color=TEXT_PRIMARY, size=16))
         self.btn_refresh.clicked.connect(self.refresh_vault)
         header_box.addWidget(self.btn_refresh)
         table_layout.addLayout(header_box)

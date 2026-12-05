@@ -44,7 +44,7 @@ class AlertsTableWidget(QFrame):
         filter_box.setSpacing(6)
 
         self.txt_search = QLineEdit()
-        self.txt_search.setPlaceholderText("🔍 Tìm theo ID, tệp tin, tiến trình, quy tắc...")
+        self.txt_search.setPlaceholderText("Tìm theo ID, tệp tin, tiến trình, quy tắc...")
         self.txt_search.setStyleSheet(f"""
             QLineEdit {{
                 background-color: #0D1828;
@@ -105,7 +105,7 @@ class AlertsTableWidget(QFrame):
         layout.addWidget(self.table_alerts)
 
         self.empty_alerts = EmptyStateWidget(
-            icon="🛡️",
+            icon="shield-check",
             title="Không có sự cố nào phù hợp",
             description="Không tìm thấy bản ghi nào khớp với điều kiện tìm kiếm hoặc bộ lọc hiện tại.",
         )

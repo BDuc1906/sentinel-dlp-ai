@@ -3,6 +3,7 @@ from .connection import DatabaseConnection
 from .repositories import (
     ActionRepository,
     AlertRepository,
+    AuditRepository,
     EventRepository,
     StatusRepository,
 )
@@ -13,6 +14,7 @@ __all__ = [
     "SCHEMA",
     "ActionRepository",
     "AlertRepository",
+    "AuditRepository",
     "EventRepository",
     "StatusRepository",
 ]

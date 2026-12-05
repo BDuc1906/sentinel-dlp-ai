@@ -1,0 +1,176 @@
+[
+  {
+    "file": "pos_01_hop_dong_lao_dong.txt",
+    "expected_labels": ["cccd", "address", "phone", "email", "bank"],
+    "expected_entities": [
+      {"kind": "cccd", "text": "079092004815"},
+      {"kind": "address", "text": "Số 18 đường Cách Mạng Tháng 8, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh"},
+      {"kind": "phone", "text": "+84 908 441 729"},
+      {"kind": "email", "text": "khang.tran92@gmail.com"},
+      {"kind": "bank", "text": "19034567891012"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_02_khach_hang_vip.csv",
+    "expected_labels": ["cccd", "phone", "email", "address", "card"],
+    "expected_entities": [
+      {"kind": "cccd", "text": "001195018234"},
+      {"kind": "phone", "text": "0912348901"},
+      {"kind": "email", "text": "lananh.nguyen@viettel.vn"},
+      {"kind": "address", "text": "Số 45 đường Láng, Phường Láng Thượng, Quận Đống Đa, Hà Nội"},
+      {"kind": "card", "text": "4111111111111111"},
+      {"kind": "cccd", "text": "048088007123"},
+      {"kind": "phone", "text": "0987651234"},
+      {"kind": "email", "text": "quocbao88@outlook.com"},
+      {"kind": "address", "text": "Số 102 đường Nguyễn Văn Linh, Phường Nam Dương, Quận Hải Châu, Đà Nẵng"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_03_bang_luong_thang11.csv",
+    "expected_labels": ["payroll", "bank", "mst", "cmnd"],
+    "expected_entities": [
+      {"kind": "payroll", "text": "ma_nv | ho_ten | cmnd | mst | so_tai_khoan | luong"},
+      {"kind": "cmnd", "text": "024567891"},
+      {"kind": "mst", "text": "8312456789"},
+      {"kind": "bank", "text": "0071001234567"},
+      {"kind": "cmnd", "text": "025678912"},
+      {"kind": "mst", "text": "8456123901"},
+      {"kind": "bank", "text": "102938475612"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_04_backend_prod_config.json",
+    "expected_labels": ["api_key", "db_uri", "secret"],
+    "expected_entities": [
+      {"kind": "db_uri", "text": "postgresql://billing_svc:ProdDbPass9921@10.20.4.15:5432/billing_prod"},
+      {"kind": "api_key", "text": "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl"},
+      {"kind": "api_key", "text": "ghp_ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210"},
+      {"kind": "secret", "text": "jwt_secret: S3cr3tJwtSigningKey!2026"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_05_ho_so_doanh_nghiep.txt",
+    "expected_labels": ["mst", "address", "phone", "email"],
+    "expected_entities": [
+      {"kind": "mst", "text": "0314567890-001"},
+      {"kind": "address", "text": "Số 88 đường Lê Lợi, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh"},
+      {"kind": "phone", "text": "0938.221.665"},
+      {"kind": "email", "text": "contact@hoangha-corp.vn"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_06_user_profile_export.json",
+    "expected_labels": ["cccd", "phone", "email", "address", "bank"],
+    "expected_entities": [
+      {"kind": "cccd", "text": "036094001928"},
+      {"kind": "phone", "text": "0384512903"},
+      {"kind": "email", "text": "nam.vu94@yahoo.com"},
+      {"kind": "address", "text": "Số 19 ngõ 68 đường Cầu Giấy, Phường Quan Hoa, Quận Cầu Giấy, Hà Nội"},
+      {"kind": "bank", "text": "0451000389124"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_07_aws_slack_deploy.env",
+    "expected_labels": ["api_key", "db_uri", "secret"],
+    "expected_entities": [
+      {"kind": "api_key", "text": "AKIAIOSFODNN7EXAMPLE"},
+      {"kind": "api_key", "text": "Bearer SvcDeployToken998877665544332211"},
+      {"kind": "db_uri", "text": "redis://default:RedisAuthPass8877@10.10.2.8:6379/0"},
+      {"kind": "secret", "text": "PASSWORD=Str0ng!DeployPass2026"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_08_giay_xac_nhan_cmnd.txt",
+    "expected_labels": ["cmnd", "address", "phone"],
+    "expected_entities": [
+      {"kind": "cmnd", "text": "142589631"},
+      {"kind": "address", "text": "Số 25 đường Trần Phú, Phường Mộ Lao, Quận Hà Đông, Hà Nội"},
+      {"kind": "phone", "text": "0976 112 889"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_09_private_key_note.pem",
+    "expected_labels": ["secret"],
+    "expected_entities": [
+      {"kind": "secret", "text": "-----BEGIN RSA PRIVATE KEY-----"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_10_tai_chinh_nhan_su.txt",
+    "expected_labels": ["payroll", "email", "phone"],
+    "expected_entities": [
+      {"kind": "payroll", "text": "BẢNG THANH TOÁN TIỀN LƯƠNG"},
+      {"kind": "email", "text": "ketoan@congtyabc.vn"},
+      {"kind": "phone", "text": "0903 555 771"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_11_card_napas_test.txt",
+    "expected_labels": ["card", "bank"],
+    "expected_entities": [
+      {"kind": "card", "text": "9704 0000 0000 0018"},
+      {"kind": "bank", "text": "1002345678901"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_12_jwt_bearer_log.log",
+    "expected_labels": ["api_key"],
+    "expected_entities": [
+      {"kind": "api_key", "text": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkFkbWluIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_13_cccd_no_prefix_prose.txt",
+    "expected_labels": ["cccd", "phone"],
+    "expected_entities": [
+      {"kind": "cccd", "text": "031198005412"},
+      {"kind": "phone", "text": "0792345678"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_14_json_nested_secrets.json",
+    "expected_labels": ["email", "api_key"],
+    "expected_entities": [
+      {"kind": "email", "text": "devops@enterprise.vn"},
+      {"kind": "api_key", "text": "Bearer NestedAuthToken1234567890ABCDEFGH"},
+      {"kind": "api_key", "text": "glpat-AbCdEfGhIjKlMnOpQrStUv"}
+    ],
+    "is_sensitive": true
+  },
+  {
+    "file": "pos_15_fn_traps_multiline_and_cccd.txt",
+    "expected_labels": ["cccd", "phone", "address", "api_key", "mst"],
+    "expected_entities": [
+      {"kind": "cccd", "text": "048095003217"},
+      {"kind": "phone", "text": "+84 912 456 789"},
+      {"kind": "address", "text": "Số 10 ngõ 12 đường Láng Hạ, Phường Thành Công, Quận Ba Đình, Hà Nội"},
+      {"kind": "api_key", "text": "Bearer abcdefghij1234567890ABCDEFGH"},
+      {"kind": "mst", "text": "0109876543"}
+    ],
+    "is_sensitive": true
+  },
+  {"file": "neg_01_van_don_logistics.txt", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_02_system_server_log.log", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_03_env_example_placeholders.env", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_04_csv_san_pham_kho.csv", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_05_json_telemetry_metrics.json", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_06_tai_lieu_ky_thuat.md", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_07_hoa_don_ban_le.txt", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_08_uuid_and_hashes.txt", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_09_phong_hop_van_phong.txt", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_10_invalid_cards_and_nums.txt", "expected_labels": [], "expected_entities": [], "is_sensitive": false},
+  {"file": "neg_11_false_positive_traps.txt", "expected_labels": [], "expected_entities": [], "is_sensitive": false}
+]

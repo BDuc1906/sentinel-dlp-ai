@@ -11,7 +11,7 @@ from agent.detectors import LABELS, scan_text
 
 from .synth import negative_doc, positive_doc, rng
 
-KINDS = ["cccd", "phone", "card", "email", "cmnd", "mst", "bank", "secret", "api_key", "db_uri", "payroll"]
+KINDS = ["cccd", "phone", "card", "email", "cmnd", "mst", "bank", "address", "secret", "api_key", "db_uri", "payroll"]
 
 
 def main():

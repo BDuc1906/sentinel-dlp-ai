@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.theme.icons import get_pixmap
 from app.theme.palette import (
     ACCENT,
     BG_SURFACE,
@@ -25,15 +26,22 @@ from app.ui.components.status_badge import StatusBadge
 class BehaviorBar(QWidget):
     """Thanh hiển thị tỷ lệ phân bổ hành vi rủi ro mượt mà."""
 
-    def __init__(self, label: str, icon: str, color_hex: str, parent=None):
+    def __init__(self, label: str, icon_name: str, color_hex: str, parent=None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 2, 0, 2)
         layout.setSpacing(8)
 
-        self.lbl_name = QLabel(f"{icon} {label}")
+        self.lbl_icon = QLabel()
+        pix = get_pixmap(icon_name, color=color_hex, size=14)
+        self.lbl_icon.setPixmap(pix)
+        self.lbl_icon.setFixedSize(16, 16)
+        self.lbl_icon.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.lbl_icon)
+
+        self.lbl_name = QLabel(label)
         self.lbl_name.setStyleSheet(f"color: {TEXT_SECONDARY}; font-size: 11px; font-weight: 500;")
-        self.lbl_name.setFixedWidth(165)
+        self.lbl_name.setFixedWidth(145)
         layout.addWidget(self.lbl_name)
 
         self.bar = QProgressBar()
@@ -96,11 +104,11 @@ class ThreatAnalyticsWidget(QFrame):
         layout.addLayout(threat_top_row)
 
         # 5 nhóm hành vi rủi ro
-        self.bar_pii = BehaviorBar("PII Exposure", "🛡️", "#EF4444")
-        self.bar_usb = BehaviorBar("USB Activity", "🔌", "#F59E0B")
-        self.bar_proc = BehaviorBar("Suspicious Process", "⚙️", "#3B82F6")
-        self.bar_ransom = BehaviorBar("Bulk Modification", "🛑", "#EC4899")
-        self.bar_ueba = BehaviorBar("UEBA Anomaly", "🧠", "#8B5CF6")
+        self.bar_pii = BehaviorBar("PII Exposure", "shield-alert", "#EF4444")
+        self.bar_usb = BehaviorBar("USB Activity", "usb", "#F59E0B")
+        self.bar_proc = BehaviorBar("Suspicious Process", "cpu", "#3B82F6")
+        self.bar_ransom = BehaviorBar("Bulk Modification", "file-text", "#EC4899")
+        self.bar_ueba = BehaviorBar("UEBA Anomaly", "brain-circuit", "#8B5CF6")
 
         layout.addWidget(self.bar_pii)
         layout.addWidget(self.bar_usb)

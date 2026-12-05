@@ -8,6 +8,9 @@ import time
 import urllib.error
 import urllib.request
 
+from ai.harness.context_manager import ContextManager
+from ai.harness.output_validator import OutputValidator
+
 ALLOWED_ACTIONS = ("notify", "ask_user", "quarantine", "block_process", "none")
 
 SYSTEM_PROMPT = (
@@ -26,9 +29,11 @@ class LLMAnalyzer:
         o = cfg["ollama"]
         self.url, self.model = o["url"].rstrip("/"), o["model"]
         self.timeout = o["timeout_sec"]
+        self.keep_alive = o.get("keep_alive", "10m")
         self.max_adjust = cfg["thresholds"]["llm_max_adjust"]
         self._ok_until = 0.0
         self._ok = False
+        self._consecutive_failures = 0
 
     def available(self):
         if time.time() < self._ok_until:
@@ -52,23 +57,31 @@ class LLMAnalyzer:
             return None
         brief = {k: alert.get(k) for k in
                  ("rule", "score", "title", "path", "process", "pii", "details")}
+        safe_brief_json = ContextManager.redact_raw_pii(json.dumps(brief, ensure_ascii=False))
         payload = {
             "model": self.model, "stream": False, "format": "json", "think": False,
+            "keep_alive": self.keep_alive,
             "options": {"temperature": 0.1, "num_ctx": 4096},
             "messages": [{"role": "system", "content": SYSTEM_PROMPT},
-                         {"role": "user", "content": json.dumps(brief, ensure_ascii=False)}],
+                         {"role": "user", "content": safe_brief_json}],
         }
         try:
             try:
                 data = self._post(payload)
             except urllib.error.HTTPError:
-                payload.pop("think")
+                payload.pop("think", None)
                 data = self._post(payload)
-            res = json.loads(data["message"]["content"])
-            adj = max(-self.max_adjust, min(self.max_adjust, int(res.get("risk_adjust", 0))))
-            act = res.get("recommended_action", "notify")
-            return {"explanation": str(res.get("explanation", "")).strip()[:600],
-                    "risk_adjust": adj,
-                    "recommended_action": act if act in ALLOWED_ACTIONS else "notify"}
+            self._consecutive_failures = 0
+            raw_content = data.get("message", {}).get("content", "")
+            validated = OutputValidator.validate_alert_json(
+                raw_content,
+                max_adjust=self.max_adjust,
+                allowed_actions=ALLOWED_ACTIONS,
+            )
+            return validated
         except Exception:
+            self._consecutive_failures += 1
+            if self._consecutive_failures >= 3:
+                self._ok = False
+                self._ok_until = time.time() + 60
             return None

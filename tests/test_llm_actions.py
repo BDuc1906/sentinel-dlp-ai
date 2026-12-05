@@ -37,6 +37,7 @@ class TestLLMAndActions(unittest.TestCase):
         cfg["ollama"]["url"] = f"http://127.0.0.1:{srv.server_port}"
         res = LLMAnalyzer(cfg).analyze({"rule": "R03", "score": 70, "title": "x"})
         srv.shutdown()
+        srv.server_close()
         self.assertEqual(res["risk_adjust"], cfg["thresholds"]["llm_max_adjust"])
         self.assertEqual(res["recommended_action"], "notify")   # hành động lạ bị loại
 
@@ -83,6 +84,36 @@ class TestLLMAndActions(unittest.TestCase):
         q.write_text("Dữ liệu đã bị can thiệp trái phép", encoding="utf-8")
         with self.assertRaises(ValueError):
             actions.restore_file(q)
+
+    def test_quarantine_rollback_on_metadata_failure(self):
+        import os
+        from unittest.mock import patch
+        tmp = Path(tempfile.mkdtemp())
+        f = tmp / "atomic_test.txt"
+        f.write_text("noi dung quan trong", encoding="utf-8")
+        qdir = tmp / "q"
+
+        with patch.object(os, "replace", side_effect=OSError("Simulated metadata commit error")):
+            ok, msg = actions.quarantine_file(f, qdir)
+
+        self.assertFalse(ok)
+        # Tệp gốc phải được khôi phục nguyên vẹn, không bị bỏ lại trong vault
+        self.assertTrue(f.exists())
+        self.assertEqual(f.read_text(encoding="utf-8"), "noi dung quan trong")
+        self.assertEqual(actions.list_quarantine(qdir), [])
+
+    def test_quarantine_detects_orphan_files(self):
+        tmp = Path(tempfile.mkdtemp())
+        qdir = tmp / "q"
+        qdir.mkdir(parents=True)
+        orphan = qdir / "1700000000_abcd_orphan.docx"
+        orphan.write_bytes(b"ORPHAN_PAYLOAD")
+
+        items = actions.list_quarantine(qdir)
+        self.assertEqual(len(items), 1)
+        self.assertTrue(items[0]["orphan"])
+        self.assertEqual(items[0]["quarantine_id"], "ORPHAN")
+        self.assertTrue(len(items[0]["sha256"]) == 64)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,14 @@
+{
+  "service": "billing-api",
+  "environment": "production",
+  "database": {
+    "primary_uri": "postgresql://billing_svc:ProdDbPass9921@10.20.4.15:5432/billing_prod"
+  },
+  "integrations": {
+    "openai_key": "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKl",
+    "github_token": "ghp_ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543210"
+  },
+  "auth": {
+    "jwt_secret": "S3cr3tJwtSigningKey!2026"
+  }
+}

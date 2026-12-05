@@ -1,5 +1,8 @@
 """Phát hiện cắm/rút ổ đĩa di động (USB) tương thích đa nền tảng và Windows Win32 API."""
 import sys
+import time
+from typing import Any, Dict
+
 import psutil
 
 
@@ -31,13 +34,30 @@ def _mounts():
 class USBMonitor:
     def __init__(self):
         self.known = _mounts()
+        self.last_poll_ts = time.time()
+        self.last_error = ""
 
     def initial(self):
         return set(self.known)
 
     def poll(self):
         """Trả về (mới_cắm, mới_rút)."""
-        cur = _mounts()
-        new, gone = cur - self.known, self.known - cur
-        self.known = cur
-        return new, gone
+        try:
+            cur = _mounts()
+            new, gone = cur - self.known, self.known - cur
+            self.known = cur
+            self.last_poll_ts = time.time()
+            self.last_error = ""
+            return new, gone
+        except Exception as exc:
+            self.last_poll_ts = time.time()
+            self.last_error = str(exc)
+            raise
+
+    def get_health(self) -> Dict[str, Any]:
+        return {
+            "running": not bool(self.last_error),
+            "removable_drives": sorted(self.known),
+            "last_poll_ts": self.last_poll_ts,
+            "last_error": self.last_error,
+        }

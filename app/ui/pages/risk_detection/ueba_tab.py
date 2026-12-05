@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.theme.icons import get_icon
 from app.theme.palette import (
     ACCENT,
     BG_SURFACE,
@@ -98,28 +99,32 @@ class UebaTabWidget(QWidget):
         btn_grid = QGridLayout()
         btn_grid.setSpacing(8)
 
-        self.btn_bootstrap = QPushButton("📦 Khởi tạo 1200 Mẫu Bootstrap")
+        self.btn_bootstrap = QPushButton("Khởi tạo 1200 mẫu Bootstrap")
+        self.btn_bootstrap.setIcon(get_icon("database"))
         self.btn_bootstrap.setCursor(Qt.PointingHandCursor)
         self.btn_bootstrap.setStyleSheet(
             f"QPushButton {{ background-color: #1E2D43; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: 6px; padding: 7px; }} QPushButton:hover {{ background-color: #2A3A52; color: {ACCENT}; }}"
         )
         self.btn_bootstrap.clicked.connect(lambda: self._run_worker("bootstrap_train"))
 
-        self.btn_train_db = QPushButton("🚀 Huấn luyện từ Sự kiện Thật (DB)")
+        self.btn_train_db = QPushButton("Huấn luyện từ sự kiện thật (DB)")
+        self.btn_train_db.setIcon(get_icon("play", color="#34D399"))
         self.btn_train_db.setCursor(Qt.PointingHandCursor)
         self.btn_train_db.setStyleSheet(
             "QPushButton {{ background-color: #065F46; color: #34D399; border: 1px solid #059669; border-radius: 6px; padding: 7px; font-weight: 600; }} QPushButton:hover {{ background-color: #047857; color: #FFFFFF; }}"
         )
         self.btn_train_db.clicked.connect(lambda: self._run_worker("train_from_db"))
 
-        self.btn_eval = QPushButton("🧪 Kiểm định 100 Kịch bản")
+        self.btn_eval = QPushButton("Kiểm định 100 kịch bản")
+        self.btn_eval.setIcon(get_icon("shield-check"))
         self.btn_eval.setCursor(Qt.PointingHandCursor)
         self.btn_eval.setStyleSheet(
             f"QPushButton {{ background-color: #1E2D43; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: 6px; padding: 7px; }} QPushButton:hover {{ background-color: #2A3A52; color: {ACCENT}; }}"
         )
         self.btn_eval.clicked.connect(lambda: self._run_worker("evaluate_benchmark"))
 
-        self.btn_reload = QPushButton("🔄 Nạp lại Mô hình")
+        self.btn_reload = QPushButton("Nạp lại mô hình")
+        self.btn_reload.setIcon(get_icon("refresh-cw"))
         self.btn_reload.setCursor(Qt.PointingHandCursor)
         self.btn_reload.setStyleSheet(
             f"QPushButton {{ background-color: #1E2D43; color: {TEXT_PRIMARY}; border: 1px solid {BORDER}; border-radius: 6px; padding: 7px; }} QPushButton:hover {{ background-color: #2A3A52; color: {ACCENT}; }}"
@@ -185,7 +190,7 @@ class UebaTabWidget(QWidget):
 
         # Empty state widget
         self.empty_anom = EmptyStateWidget(
-            icon="🛡️",
+            icon="shield-check",
             title="Chưa ghi nhận hành vi lệch chuẩn nghiêm trọng",
             description="Mô hình UEBA chưa phát hiện bất thường vượt ngưỡng. Các thao tác đều tuân thủ hành vi nền bình thường.",
         )
@@ -270,7 +275,7 @@ class UebaTabWidget(QWidget):
     def _on_worker_error(self, err: str):
         self._set_buttons_enabled(True)
         self.progress_bar.setValue(0)
-        self.lbl_worker_status.setText(f"❌ {err}")
+        self.lbl_worker_status.setText(f"Lỗi: {err}")
 
         toast = ToastNotification(self.window(), "Lỗi Mô hình UEBA", err, "critical")
         toast.show_toast()

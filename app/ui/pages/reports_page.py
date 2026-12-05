@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.services.database_service import DatabaseService
+from app.theme.icons import get_icon
 from app.theme.palette import (
     ACCENT,
     BG_SURFACE,
@@ -80,13 +81,15 @@ class ReportsPage(QWidget):
             }}
         """)
 
+        from app.theme.icons import get_icon
+
         # Tab 1: Kiểm toán An ninh Định kỳ
         self.tab_audit = self._build_audit_tab()
-        self.tabs.addTab(self.tab_audit, "📋 Kiểm toán An ninh & Sự cố")
+        self.tabs.addTab(self.tab_audit, get_icon("reports", color=ACCENT, size=16), "Kiểm toán An ninh & Sự cố")
 
         # Tab 2: Kiểm định Khoa học Validated MVP (5 Trụ cột)
         self.tab_validated = self._build_validated_mvp_tab()
-        self.tabs.addTab(self.tab_validated, "🔬 Bằng chứng Thực nghiệm Validated MVP")
+        self.tabs.addTab(self.tab_validated, get_icon("shield-check", color=ACCENT, size=16), "Bằng chứng Thực nghiệm Validated MVP")
 
         main_layout.addWidget(self.tabs)
 
@@ -114,7 +117,8 @@ class ReportsPage(QWidget):
         act_layout.addWidget(lbl_t)
         act_layout.addStretch()
 
-        self.btn_export_md = QPushButton("📥 Xuất báo cáo Markdown")
+        self.btn_export_md = QPushButton("Xuất báo cáo Markdown")
+        self.btn_export_md.setIcon(get_icon("download", color="#FFFFFF", size=16))
         self.btn_export_md.clicked.connect(self._export_markdown)
         self.btn_export_md.setStyleSheet(f"""
             QPushButton {{
@@ -130,7 +134,8 @@ class ReportsPage(QWidget):
         """)
         act_layout.addWidget(self.btn_export_md)
 
-        self.btn_refresh = QPushButton("🔄 Tải lại số liệu")
+        self.btn_refresh = QPushButton("Tải lại số liệu")
+        self.btn_refresh.setIcon(get_icon("refresh-cw", color=TEXT_PRIMARY, size=16))
         self.btn_refresh.clicked.connect(self.refresh_report)
         act_layout.addWidget(self.btn_refresh)
         layout.addWidget(act_card)
@@ -194,7 +199,8 @@ class ReportsPage(QWidget):
         top_row.addLayout(v_title_box)
         top_row.addStretch()
 
-        self.btn_run_val = QPushButton("🚀 Chạy Kiểm định Toàn diện (Run Suite)")
+        self.btn_run_val = QPushButton("Chạy Kiểm định Toàn diện (Run Suite)")
+        self.btn_run_val.setIcon(get_icon("zap", color="#FFFFFF", size=16))
         self.btn_run_val.clicked.connect(self._run_validation_suite)
         self.btn_run_val.setStyleSheet(f"""
             QPushButton {{
@@ -215,7 +221,8 @@ class ReportsPage(QWidget):
         """)
         top_row.addWidget(self.btn_run_val)
 
-        self.btn_export_val_md = QPushButton("📥 Xuất Báo cáo MD")
+        self.btn_export_val_md = QPushButton("Xuất Báo cáo MD")
+        self.btn_export_val_md.setIcon(get_icon("download", color=TEXT_PRIMARY, size=16))
         self.btn_export_val_md.clicked.connect(self._export_validated_report)
         self.btn_export_val_md.setStyleSheet(f"""
             QPushButton {{
@@ -263,39 +270,39 @@ class ReportsPage(QWidget):
 
         layout.addWidget(hdr_card)
 
-        # 2. Executive Status Banner
+        # 2. Executive Status Banner (Khởi tạo ở trạng thái NOT TESTED trung thực)
         self.banner_verdict = QFrame()
         self.banner_verdict.setStyleSheet(f"""
             QFrame {{
-                background-color: {SUCCESS_BG};
-                border: 1px solid {SUCCESS};
+                background-color: #172337;
+                border: 1px solid {BORDER};
                 border-radius: 8px;
                 padding: 10px;
             }}
         """)
         banner_layout = QHBoxLayout(self.banner_verdict)
         banner_layout.setContentsMargins(14, 8, 14, 8)
-        self.lbl_banner_text = QLabel("🏆 TRẠNG THÁI: VALIDATED MVP COMPLIANT (5/5 TRỤ CỘT ĐẠT CHUẨN - 100.0%)")
+        self.lbl_banner_text = QLabel("TRẠNG THÁI: NOT TESTED — Chưa có dữ liệu kiểm định thực nghiệm")
         self.lbl_banner_text.setStyleSheet("font-size: 13px; font-weight: 700; color: #FFFFFF;")
         banner_layout.addWidget(self.lbl_banner_text)
         banner_layout.addStretch()
-        self.lbl_banner_meta = QLabel("Môi trường: Windows | Python 3.14 | Baseline: 1.200 mẫu")
+        self.lbl_banner_meta = QLabel("Nhấn 'Chạy Kiểm định Toàn diện' để đo đạc thực tế")
         self.lbl_banner_meta.setStyleSheet(f"font-size: 12px; color: {TEXT_SECONDARY};")
         banner_layout.addWidget(self.lbl_banner_meta)
         layout.addWidget(self.banner_verdict)
 
-        # 3. 5-Pillar Scorecard Grid
+        # 3. 5-Pillar Scorecard Grid (Mặc định NOT TESTED, không giả lập số đẹp)
         grid_card = QFrame()
         grid_card.setStyleSheet(f"background-color: {BG_SURFACE_ELEVATED}; border: 1px solid {BORDER}; border-radius: 8px;")
         grid_layout = QGridLayout(grid_card)
         grid_layout.setContentsMargins(14, 12, 14, 12)
         grid_layout.setSpacing(12)
 
-        self.card_p1 = MetricCard("Trụ cột 1: PII & Hard Neg", "F1 = 99.5%", "FPR 1.0% (500 mẫu âm tính)", SUCCESS)
-        self.card_p2 = MetricCard("Trụ cột 2: UEBA Isolation Forest", "ROC-AUC = 1.000", "Recall 100% | Gap +32pts", SUCCESS)
-        self.card_p3 = MetricCard("Trụ cột 3: SLA Endpoint", "27.9 ms E2E", "RAM 173.9 MB | CPU 0.0%", SUCCESS)
-        self.card_p4 = MetricCard("Trụ cột 4: Chịu tải & Biên", "350 EPS", "0 Lỗi Khóa DB | Crash-Free", SUCCESS)
-        self.card_p5 = MetricCard("Trụ cột 5: HITL & Toàn vẹn", "SHA-256: 100%", "Bit-for-bit khôi phục nguyên vẹn", SUCCESS)
+        self.card_p1 = MetricCard("Trụ cột 1: PII & Hard Neg", "NOT TESTED", "Chưa có dữ liệu kiểm định", TEXT_MUTED)
+        self.card_p2 = MetricCard("Trụ cột 2: UEBA Isolation Forest", "NOT TESTED", "Chưa có dữ liệu kiểm định", TEXT_MUTED)
+        self.card_p3 = MetricCard("Trụ cột 3: SLA Endpoint", "NOT TESTED", "Chưa có dữ liệu kiểm định", TEXT_MUTED)
+        self.card_p4 = MetricCard("Trụ cột 4: Chịu tải & Biên", "NOT TESTED", "Chưa có dữ liệu kiểm định", TEXT_MUTED)
+        self.card_p5 = MetricCard("Trụ cột 5: HITL & Toàn vẹn", "NOT TESTED", "Chưa có dữ liệu kiểm định", TEXT_MUTED)
 
         grid_layout.addWidget(self.card_p1, 0, 0)
         grid_layout.addWidget(self.card_p2, 0, 1)
@@ -309,15 +316,16 @@ class ReportsPage(QWidget):
         bs_layout = QVBoxLayout(box_summary)
         bs_layout.setContentsMargins(10, 8, 10, 8)
         bs_layout.setSpacing(4)
-        lbl_s_title = QLabel("XÁC NHẬN CHẤT LƯỢNG")
+        lbl_s_title = QLabel("TRẠNG THÁI NGHIỆM THU")
         lbl_s_title.setStyleSheet(f"font-size: 11px; font-weight: 700; color: {TEXT_MUTED};")
-        self.lbl_s_verdict = QLabel("ĐẠT CHUẨN ENTERPRISE")
-        self.lbl_s_verdict.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {ACCENT};")
-        lbl_s_desc = QLabel("Đã sẵn sàng chuyển giao và vận hành máy trạm thực tế.")
-        lbl_s_desc.setStyleSheet(f"font-size: 11px; color: {TEXT_SECONDARY};")
+        self.lbl_s_verdict = QLabel("NOT TESTED")
+        self.lbl_s_verdict.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {TEXT_MUTED};")
+        self.lbl_s_desc = QLabel("Cần thực thi kiểm định thực nghiệm trước khi công bố kết quả.")
+        self.lbl_s_desc.setWordWrap(True)
+        self.lbl_s_desc.setStyleSheet(f"font-size: 11px; color: {TEXT_SECONDARY};")
         bs_layout.addWidget(lbl_s_title)
         bs_layout.addWidget(self.lbl_s_verdict)
-        bs_layout.addWidget(lbl_s_desc)
+        bs_layout.addWidget(self.lbl_s_desc)
         grid_layout.addWidget(box_summary, 1, 2)
 
         layout.addWidget(grid_card)
@@ -363,35 +371,66 @@ class ReportsPage(QWidget):
 
     def _on_val_finished(self, results: Dict[str, Any]):
         self.progress_bar.setValue(100)
-        self.lbl_val_status.setText("✅ Hoàn thành xuất sắc toàn bộ 5 trụ cột kiểm định!")
         self.btn_run_val.setEnabled(True)
 
         self._apply_scorecard_metrics(results)
         self._load_cached_validation_metrics()
 
-        QMessageBox.information(
-            self,
-            "Kiểm định Hoàn tất",
-            "Chúc mừng! Toàn bộ 5 Trụ cột Kiểm định Thực nghiệm đã ĐẠT CHUẨN.\n"
-            "Sentinel DLP AI v2.1 chính thức đạt tiêu chuẩn VALIDATED MVP (100.0% Compliance)."
-        )
+        sc = results.get("summary_scorecard", {})
+        passed = sc.get("passed_pillars", 0)
+        total = sc.get("total_pillars", 5)
+        is_pass = sc.get("status") == "PASS"
+
+        if is_pass:
+            self.lbl_val_status.setText(f"Kiểm định hoàn tất: PASS ({passed}/{total} trụ cột đạt ngưỡng SLA)")
+            QMessageBox.information(
+                self,
+                "Kiểm định Hoàn tất (PASS)",
+                f"Toàn bộ {passed}/{total} trụ cột kiểm định mô phỏng & hồi quy đều ĐẠT ngưỡng SLA.",
+            )
+        else:
+            self.lbl_val_status.setText(f"Kiểm định hoàn tất: FAIL ({passed}/{total} trụ cột đạt ngưỡng SLA)")
+            QMessageBox.warning(
+                self,
+                "Kiểm định Chưa đạt Toàn bộ (FAIL)",
+                f"Có {total - passed}/{total} trụ cột CHƯA ĐẠT ngưỡng SLA đã công bố.\n"
+                "Vui lòng xem chi tiết chỉ số chưa đạt trong bảng báo cáo bên dưới.",
+            )
 
     def _on_val_error(self, err_msg: str):
         self.btn_run_val.setEnabled(True)
-        self.lbl_val_status.setText(f"❌ Lỗi trong quá trình kiểm định: {err_msg}")
+        self.lbl_val_status.setText(f"Lỗi trong quá trình kiểm định: {err_msg}")
         QMessageBox.critical(self, "Lỗi Kiểm định", f"Đã xảy ra lỗi khi chạy kiểm định:\n{err_msg}")
+
+    def _reset_not_tested_state(self):
+        """Hiển thị trạng thái NOT TESTED trung thực khi chưa có kết quả kiểm định."""
+        self.banner_verdict.setStyleSheet(
+            f"QFrame {{ background-color: #172337; border: 1px solid {BORDER}; border-radius: 8px; padding: 10px; }}"
+        )
+        self.lbl_banner_text.setText("TRẠNG THÁI: NOT TESTED — Chưa có dữ liệu kiểm định thực nghiệm")
+        self.lbl_banner_meta.setText("Nhấn 'Chạy Kiểm định Toàn diện' để đo đạc thực tế")
+        self.lbl_s_verdict.setText("NOT TESTED")
+        self.lbl_s_verdict.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {TEXT_MUTED};")
+        self.lbl_s_desc.setText("Cần thực thi kiểm định thực nghiệm trước khi công bố kết quả.")
+        for card in (self.card_p1, self.card_p2, self.card_p3, self.card_p4, self.card_p5):
+            card.set_accent_color(TEXT_MUTED)
+            card.set_value("NOT TESTED", "Chưa có dữ liệu kiểm định")
 
     def _load_cached_validation_metrics(self):
         """Nạp dữ liệu từ data/eval/validated_mvp_metrics.json và VALIDATED_MVP_REPORT.md đã lưu."""
-        json_path = Path("data/eval/validated_mvp_metrics.json")
+        from shared.paths import get_eval_dir
+        eval_dir = get_eval_dir()
+        json_path = eval_dir / "validated_mvp_metrics.json"
         if json_path.exists():
             try:
                 metrics = json.loads(json_path.read_text(encoding="utf-8"))
                 self._apply_scorecard_metrics(metrics)
             except Exception:
-                pass
+                self._reset_not_tested_state()
+        else:
+            self._reset_not_tested_state()
 
-        rep_path = Path("data/eval/VALIDATED_MVP_REPORT.md")
+        rep_path = eval_dir / "VALIDATED_MVP_REPORT.md"
         if rep_path.exists():
             try:
                 content = rep_path.read_text(encoding="utf-8")
@@ -402,51 +441,92 @@ class ReportsPage(QWidget):
             self.txt_val_report.setPlainText("Chưa có báo cáo kiểm định. Nhấn 'Chạy Kiểm định Toàn diện' để thực thi.")
 
     def _apply_scorecard_metrics(self, data: Dict[str, Any]):
-        """Cập nhật các số liệu thẻ KPI dựa trên dữ liệu thực nghiệm mới nhất."""
-        sc = data.get("summary_scorecard", {})
+        """Cập nhật các thẻ KPI dựa trên kết quả kiểm định thực tế (PASS / FAIL / NOT TESTED)."""
+        sc = data.get("summary_scorecard")
+        if not sc:
+            self._reset_not_tested_state()
+            return
+
         p1 = data.get("pillar1_detection", {}).get("overall", {})
         p2 = data.get("pillar2_ueba", {})
         p3 = data.get("pillar3_sla", {})
         p4 = data.get("pillar4_stress_resilience", {})
         p5 = data.get("pillar5_hitl_integrity", {}).get("quarantine_workflow", {})
+        meta = data.get("meta", {})
 
-        status = sc.get("status", "VALIDATED MVP COMPLIANT")
-        pct = sc.get("compliance_percent", 100.0)
-        passed = sc.get("passed_pillars", 5)
+        passed = int(sc.get("passed_pillars", 0))
+        total = int(sc.get("total_pillars", 5))
+        pct = float(sc.get("compliance_percent", 0.0))
+        is_pass = (passed == total and total > 0)
+        status_label = "PASS" if is_pass else "FAIL"
 
-        self.lbl_banner_text.setText(f"🏆 TRẠNG THÁI: {status} ({passed}/5 TRỤ CỘT ĐẠT CHUẨN - {pct}%)")
+        if is_pass:
+            self.banner_verdict.setStyleSheet(
+                f"QFrame {{ background-color: {SUCCESS_BG}; border: 1px solid {SUCCESS}; border-radius: 8px; padding: 10px; }}"
+            )
+            self.lbl_s_verdict.setText("PASS (ĐẠT NGƯỠNG SLA)")
+            self.lbl_s_verdict.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {SUCCESS};")
+            self.lbl_s_desc.setText("Toàn bộ 5 trụ cột kiểm định mô phỏng & hồi quy đều đạt chuẩn.")
+        else:
+            self.banner_verdict.setStyleSheet(
+                f"QFrame {{ background-color: #2B171D; border: 1px solid {CRITICAL}; border-radius: 8px; padding: 10px; }}"
+            )
+            self.lbl_s_verdict.setText(f"FAIL ({passed}/{total} ĐẠT)")
+            self.lbl_s_verdict.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {CRITICAL};")
+            self.lbl_s_desc.setText("Có ít nhất một tiêu chí SLA chưa đạt ngưỡng công bố. Cần tối ưu hoặc kiểm tra lại.")
+
+        self.lbl_banner_text.setText(f"TRẠNG THÁI: {status_label} ({passed}/{total} TRỤ CỘT ĐẠT - {pct:.1f}%)")
+        if meta:
+            self.lbl_banner_meta.setText(
+                f"Đo lúc: {meta.get('timestamp', 'N/A')} | Python {meta.get('python_version', '')} | Dữ liệu mô phỏng/hồi quy"
+            )
+
+        p1_ok = bool(sc.get("p1_detector_robustness", False))
+        p2_ok = bool(sc.get("p2_ueba_machine_learning", False))
+        p3_ok = bool(sc.get("p3_endpoint_resource_sla", False))
+        p4_ok = bool(sc.get("p4_concurrency_resilience", False))
+        p5_ok = bool(sc.get("p5_hitl_data_integrity", False))
 
         if p1:
-            f1 = p1.get("f1_score", 0.995)
-            fpr = p1.get("fp_rate_on_hard_negatives", 0.01)
-            self.card_p1.set_value(f"F1 = {f1:.1%}")
-            self.card_p1.set_subtitle(f"FPR: {fpr:.1%} (500 mẫu âm tính)")
+            f1 = float(p1.get("f1_score", 0.0))
+            fpr = float(p1.get("fp_rate_on_hard_negatives", 0.0))
+            self.card_p1.set_accent_color(SUCCESS if p1_ok else CRITICAL)
+            self.card_p1.set_value(f"F1 = {f1:.1%}", f"{'PASS' if p1_ok else 'FAIL'} | FPR: {fpr:.1%} (500 mẫu âm)")
 
         if p2:
-            auc = p2.get("classification_at_threshold_60", {}).get("roc_auc", 1.0)
-            rec = p2.get("classification_at_threshold_60", {}).get("recall", 1.0)
-            gap = p2.get("sla_check", {}).get("score_separation_gap", 32)
-            self.card_p2.set_value(f"ROC-AUC = {auc:.3f}")
-            self.card_p2.set_subtitle(f"Recall {rec:.0%} | Gap +{gap}pts")
+            cls2 = p2.get("classification_at_threshold_60", {})
+            auc = float(cls2.get("roc_auc", 0.0))
+            rec = float(cls2.get("recall", 0.0))
+            gap = p2.get("sla_check", {}).get("score_separation_gap", 0)
+            self.card_p2.set_accent_color(SUCCESS if p2_ok else CRITICAL)
+            self.card_p2.set_value(f"ROC-AUC = {auc:.3f}", f"{'PASS' if p2_ok else 'FAIL'} | Recall {rec:.0%} | Gap +{gap}")
 
         if p3:
-            e2e = p3.get("latencies_ms", {}).get("end_to_end_pipeline_avg_ms", 27.9)
-            ram = p3.get("resource_utilization", {}).get("ram_footprint_mb", 173.9)
-            self.card_p3.set_value(f"{e2e:.1f} ms E2E")
-            self.card_p3.set_subtitle(f"RAM {ram:.1f} MB | CPU 0.0%")
+            e2e = float(p3.get("latencies_ms", {}).get("end_to_end_pipeline_avg_ms", 0.0))
+            res_u = p3.get("resource_utilization", {})
+            ram = float(res_u.get("ram_footprint_mb", 0.0))
+            cpu = float(res_u.get("idle_cpu_percent", 0.0))
+            self.card_p3.set_accent_color(SUCCESS if p3_ok else CRITICAL)
+            self.card_p3.set_value(f"{e2e:.1f} ms E2E", f"{'PASS' if p3_ok else 'FAIL'} | RAM {ram:.1f} MB | CPU {cpu:.1f}%")
 
         if p4:
-            eps = p4.get("burst_concurrency", {}).get("burst_throughput_events_per_sec", 350.0)
-            self.card_p4.set_value(f"{eps:.0f} EPS")
-            self.card_p4.set_subtitle("0 Lỗi Khóa DB | Crash-Free")
+            bc = p4.get("burst_concurrency", {})
+            eps = float(bc.get("burst_throughput_events_per_sec", 0.0))
+            locks = int(bc.get("database_is_locked_occurrences", 0))
+            self.card_p4.set_accent_color(SUCCESS if p4_ok else CRITICAL)
+            self.card_p4.set_value(f"{eps:.0f} EPS", f"{'PASS' if p4_ok else 'FAIL'} | {locks} Lỗi Khóa DB")
 
         if p5:
-            match = p5.get("bit_for_bit_hash_match", True)
-            self.card_p5.set_value("SHA-256: 100%" if match else "Lệch mã băm")
-            self.card_p5.set_subtitle("Khôi phục Bit-for-bit nguyên vẹn")
+            match = bool(p5.get("bit_for_bit_hash_match", False))
+            self.card_p5.set_accent_color(SUCCESS if p5_ok else CRITICAL)
+            self.card_p5.set_value(
+                "SHA-256: 100%" if match else "SHA-256: LỖI",
+                f"{'PASS' if p5_ok else 'FAIL'} | Chu trình HITL & Hash khôi phục",
+            )
 
     def _export_validated_report(self):
-        src_path = Path("data/eval/VALIDATED_MVP_REPORT.md")
+        from shared.paths import get_eval_dir
+        src_path = get_eval_dir() / "VALIDATED_MVP_REPORT.md"
         if not src_path.exists():
             QMessageBox.warning(self, "Chưa có báo cáo", "Chưa có báo cáo kiểm định. Hãy nhấn 'Chạy Kiểm định Toàn diện' trước.")
             return

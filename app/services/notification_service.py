@@ -21,7 +21,7 @@ class NotificationService:
         self._notified_alert_ids.add(aid)
 
         sev = alert.get("severity", "info").lower()
-        title = f"🛡️ CẢNH BÁO AN NINH [{sev.upper()}]: {alert.get('title', '')}"
+        title = f"CẢNH BÁO AN NINH [{sev.upper()}]: {alert.get('title', '')}"
         
         target = alert.get("path") or alert.get("process") or "Hệ thống"
         msg = f"Đối tượng: {target}\nĐiểm rủi ro: {alert.get('score', 0)}/100 | Luật: {alert.get('rule', '')}"

@@ -22,7 +22,7 @@
 | **Recall** | **100.00%** | Năng lực bao phủ các mẫu hành vi rủi ro |
 | **F1-Score** | **100.00%** | Điểm cân bằng điều hòa giữa Precision và Recall |
 | **Tỷ lệ báo động giả (FPR)** | **0.00%** | Tỷ lệ nhiễu cực thấp trên môi trường máy trạm |
-| **Độ trễ trung vị (Latency)** | **11.610 ms** | Đảm bảo tính toán thời gian thực trong luồng Agent |
-| **Độ trễ phân vị 95 (P95)** | **16.240 ms** | Không gây gián đoạn luồng I/O của hệ điều hành |
+| **Độ trễ trung vị (Latency)** | **12.320 ms** | Đảm bảo tính toán thời gian thực trong luồng Agent |
+| **Độ trễ phân vị 95 (P95)** | **21.183 ms** | Không gây gián đoạn luồng I/O của hệ điều hành |
 
 *Báo cáo được tự động tạo từ `eval/ueba_evaluate.py`.*

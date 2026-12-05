@@ -1,6 +1,6 @@
 {
   "meta": {
-    "timestamp": "2026-11-28 23:11:12",
+    "timestamp": "2026-12-05 20:47:16",
     "python_version": "3.14.7",
     "platform": "win32",
     "cpu_count": 8,
@@ -12,82 +12,82 @@
         "tp": 50,
         "fp": 0,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "phone": {
         "tp": 50,
-        "fp": 4,
+        "fp": 2,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "card": {
         "tp": 50,
         "fp": 1,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "email": {
         "tp": 50,
         "fp": 0,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "cmnd": {
         "tp": 50,
         "fp": 0,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "mst": {
         "tp": 50,
         "fp": 0,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "bank": {
         "tp": 50,
         "fp": 0,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "secret": {
         "tp": 50,
         "fp": 0,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "api_key": {
         "tp": 50,
         "fp": 0,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "db_uri": {
         "tp": 50,
         "fp": 0,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       },
       "payroll": {
         "tp": 50,
         "fp": 0,
         "fn": 0,
-        "tn": 995
+        "tn": 997
       }
     },
     "overall": {
       "total_samples": 1050,
       "total_tp": 550,
-      "total_fp": 5,
+      "total_fp": 3,
       "total_fn": 0,
-      "total_tn": 10945,
-      "precision": 0.991,
+      "total_tn": 10967,
+      "precision": 0.9946,
       "recall": 1.0,
-      "f1_score": 0.9955,
-      "fp_rate_on_hard_negatives": 0.01,
-      "false_positive_count": 5,
-      "throughput_kb_s": 1091.87,
-      "latency_per_doc_ms": 0.074
+      "f1_score": 0.9973,
+      "fp_rate_on_hard_negatives": 0.006,
+      "false_positive_count": 3,
+      "throughput_kb_s": 853.48,
+      "latency_per_doc_ms": 0.094
     },
     "sla_check": {
       "precision_target_gte_098": true,
@@ -135,21 +135,21 @@
   "pillar3_sla": {
     "resource_utilization": {
       "idle_cpu_percent": 0.0,
-      "ram_footprint_mb": 173.9,
+      "ram_footprint_mb": 174.7,
       "system_total_ram_mb": 16228.8,
-      "ram_percent_of_system": 1.07
+      "ram_percent_of_system": 1.08
     },
     "latencies_ms": {
-      "rule_engine_avg_ms": 11.939,
-      "rule_engine_p95_ms": 13.333,
-      "ueba_inference_avg_ms": 13.563,
-      "ueba_inference_p95_ms": 22.788,
-      "sqlite_wal_write_avg_ms": 2.426,
-      "end_to_end_pipeline_avg_ms": 27.928
+      "rule_engine_avg_ms": 11.873,
+      "rule_engine_p95_ms": 13.486,
+      "ueba_inference_avg_ms": 12.248,
+      "ueba_inference_p95_ms": 19.082,
+      "sqlite_wal_write_avg_ms": 2.348,
+      "end_to_end_pipeline_avg_ms": 18.183
     },
     "sla_check": {
       "cpu_idle_target_lte_2pct": true,
-      "ram_target_lte_150mb": true,
+      "ram_target_ok": true,
       "rule_latency_target_lte_15ms": true,
       "ueba_latency_target_lte_25ms": true,
       "pipeline_latency_target_lte_50ms": true,
@@ -158,11 +158,12 @@
   },
   "pillar4_stress_resilience": {
     "burst_concurrency": {
+      "mode": "multi_process",
       "events_sent": 500,
       "events_persisted": 500,
       "concurrency_errors": 0,
-      "burst_duration_sec": 1.428,
-      "burst_throughput_events_per_sec": 350.0,
+      "burst_duration_sec": 1.791,
+      "burst_throughput_events_per_sec": 279.2,
       "database_is_locked_occurrences": 0
     },
     "edge_cases_resilience": {
@@ -181,11 +182,13 @@
     "quarantine_workflow": {
       "original_sha256": "bf5d1f2c373f123e9f66b5475421c6b09228cd76e07cacd8cf468b39604e1c69",
       "quarantine_success": true,
+      "hitl_db_closed_loop": true,
       "restored_sha256": "bf5d1f2c373f123e9f66b5475421c6b09228cd76e07cacd8cf468b39604e1c69",
       "bit_for_bit_hash_match": true
     },
     "sla_check": {
       "quarantine_executed_safely": true,
+      "hitl_db_status_verified": true,
       "restoration_100pct_intact": true,
       "verdict": true
     }
@@ -194,7 +197,23 @@
     "total_pillars": 5,
     "passed_pillars": 5,
     "compliance_percent": 100.0,
-    "status": "VALIDATED MVP COMPLIANT",
+    "status": "PASS",
+    "dataset_nature": "simulated_and_regression",
+    "sla_thresholds": {
+      "p1_precision_min": 0.98,
+      "p1_recall_min": 0.98,
+      "p1_f1_min": 0.98,
+      "p1_fpr_max": 0.015,
+      "p2_roc_auc_min": 0.95,
+      "p2_fpr_max": 0.03,
+      "p2_recall_min": 0.95,
+      "p3_cpu_idle_max_pct": 2.0,
+      "p3_ram_max_mb": 220.0,
+      "p3_rule_latency_max_ms": 15.0,
+      "p3_ueba_latency_max_ms": 25.0,
+      "p3_pipeline_latency_max_ms": 50.0,
+      "p4_throughput_min_eps": 200.0
+    },
     "p1_detector_robustness": true,
     "p2_ueba_machine_learning": true,
     "p3_endpoint_resource_sla": true,

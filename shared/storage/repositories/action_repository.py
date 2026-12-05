@@ -18,13 +18,34 @@ class ActionRepository:
         )
         return cur.lastrowid
 
+    def has_active_action(self, alert_id: int, action: str, target: Any) -> bool:
+        """Kiểm tra đã có hành động `pending` hoặc `approved` trùng `(alert_id, action, target)` chưa."""
+        row = self.connection.fetchone(
+            "SELECT id FROM actions WHERE alert_id=? AND action=? AND target=? "
+            "AND status IN ('pending', 'approved') LIMIT 1",
+            (alert_id, action, str(target)),
+        )
+        return row is not None
+
+    def add_action_unique(self, alert_id: int, action: str, target: Any) -> Optional[int]:
+        """Chỉ thêm hành động chờ duyệt nếu chưa tồn tại bản ghi đang hoạt động trùng lặp."""
+        if self.has_active_action(alert_id, action, target):
+            return None
+        return self.add_action(alert_id, action, target)
+
     def set_action_status(
         self, action_id: int, status: str, result: Optional[str] = None
     ) -> None:
-        self.connection.execute(
-            "UPDATE actions SET status=?, result=COALESCE(?,result) WHERE id=?",
-            (status, result, action_id),
-        )
+        if status in ("executed", "failed", "rejected"):
+            self.connection.execute(
+                "UPDATE actions SET status=?, result=COALESCE(?,result), handled_at=? WHERE id=?",
+                (status, result, time.time(), action_id),
+            )
+        else:
+            self.connection.execute(
+                "UPDATE actions SET status=?, result=COALESCE(?,result) WHERE id=?",
+                (status, result, action_id),
+            )
 
     def actions_for_alert(self, alert_id: int) -> List[Dict[str, Any]]:
         return self.connection.fetchall(
@@ -49,7 +70,7 @@ class ActionRepository:
 
     def list_all_actions(self, limit: int = 100) -> List[Dict[str, Any]]:
         sql = """
-            SELECT a.id, a.ts, a.alert_id, a.action, a.target, a.status, a.result,
+            SELECT a.id, a.ts, a.alert_id, a.action, a.target, a.status, a.result, a.handled_at,
                    al.title, al.severity, al.score, al.rule
             FROM actions a
             LEFT JOIN alerts al ON a.alert_id = al.id
@@ -59,7 +80,7 @@ class ActionRepository:
 
     def get_action(self, action_id: int) -> Optional[Dict[str, Any]]:
         return self.connection.fetchone(
-            "SELECT alert_id, action, target, status, result FROM actions WHERE id=?",
+            "SELECT id, ts, alert_id, action, target, status, result, handled_at FROM actions WHERE id=?",
             (action_id,),
         )
 

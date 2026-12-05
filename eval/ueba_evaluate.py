@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 from agent.ueba import UEBAEngine
 from agent.ueba_features import FEATURE_NAMES, FeatureExtractor
+from shared.paths import get_eval_dir, get_ueba_paths
 
 
 def generate_evaluation_dataset(n_normal=50, n_anomalous=50, seed=2026):
@@ -100,14 +101,15 @@ def generate_evaluation_dataset(n_normal=50, n_anomalous=50, seed=2026):
     return dataset
 
 
-def run_evaluation():
+def run_evaluation(export_report: bool = True):
     print("=" * 70)
     print("  ĐÁNH GIÁ ĐỊNH LƯỢNG MÔ HÌNH UEBA ISOLATION FOREST TRÊN 100 KỊCH BẢN")
     print("=" * 70)
 
     dataset = generate_evaluation_dataset(n_normal=50, n_anomalous=50)
-    # Khởi tạo engine
-    engine = UEBAEngine(model_path="data/ueba/ueba_model.joblib", metadata_path="data/ueba/model_metadata.json")
+    # Khởi tạo engine dùng đúng đường dẫn dữ liệu hiện hành
+    model_p, meta_p = get_ueba_paths()
+    engine = UEBAEngine(model_path=str(model_p), metadata_path=str(meta_p))
 
     tp = fp = tn = fn = 0
     latencies = []
@@ -161,10 +163,11 @@ def run_evaluation():
     print(f"- Median Latency       : {median_lat:.3f} ms/event")
     print(f"- 95th Percentile Lat  : {p95_lat:.3f} ms/event")
 
-    # Xuất báo cáo Markdown
-    report_path = ROOT / "data" / "eval" / "ueba_evaluation_report.md"
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_md = f"""# BÁO CÁO ĐÁNH GIÁ THỰC NGHIỆM MÔ HÌNH UEBA (ISOLATION FOREST)
+    if export_report:
+        # Xuất báo cáo Markdown vào vùng dữ liệu ghi được
+        report_path = get_eval_dir() / "ueba_evaluation_report.md"
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_md = f"""# BÁO CÁO ĐÁNH GIÁ THỰC NGHIỆM MÔ HÌNH UEBA (ISOLATION FOREST)
 
 ## 1. Môi trường và Thiết lập Kiểm thử
 - **Mô hình:** Scikit-learn `IsolationForest` (n_estimators=150, contamination=0.03).
@@ -193,8 +196,22 @@ def run_evaluation():
 
 *Báo cáo được tự động tạo từ `eval/ueba_evaluate.py`.*
 """
-    report_path.write_text(report_md, encoding="utf-8")
-    print(f"\n[INFO] Đã ghi báo cáo chi tiết vào: {report_path}")
+        report_path.write_text(report_md, encoding="utf-8")
+        print(f"\n[INFO] Đã ghi báo cáo chi tiết vào: {report_path}")
+
+    return {
+        "f1_score": f1 / 100.0,
+        "precision": precision / 100.0,
+        "recall": recall / 100.0,
+        "fpr": fpr / 100.0,
+        "avg_latency_ms": float(np.mean(latencies)) if latencies else 0.0,
+        "median_latency_ms": median_lat,
+        "p95_latency_ms": p95_lat,
+        "tp": tp,
+        "fp": fp,
+        "tn": tn,
+        "fn": fn,
+    }
 
 
 if __name__ == "__main__":

@@ -30,8 +30,10 @@ class DashboardService:
         """Lấy các chỉ số KPI cơ bản."""
         res = {
             "total_events": self.event_repo.count_events(),
+            "critical_alerts": 0,
             "high_alerts": 0,
             "medium_alerts": 0,
+            "low_alerts": 0,
             "pending_actions": self.action_repo.count_pending(),
             "open_alerts": 0,
             "handled_alerts": 0,
@@ -39,10 +41,16 @@ class DashboardService:
 
         sev_rows = self.alert_repo.get_alerts_by_severity()
         for r in sev_rows:
-            if r["severity"] == "high":
-                res["high_alerts"] = r["count"]
-            elif r["severity"] == "medium":
-                res["medium_alerts"] = r["count"]
+            sev = (r["severity"] or "").lower()
+            if sev == "critical":
+                res["critical_alerts"] += r["count"]
+                res["high_alerts"] += r["count"]
+            elif sev == "high":
+                res["high_alerts"] += r["count"]
+            elif sev == "medium":
+                res["medium_alerts"] += r["count"]
+            elif sev == "low":
+                res["low_alerts"] += r["count"]
 
         st_rows = self.alert_repo.count_alerts_by("status")
         for r in st_rows:

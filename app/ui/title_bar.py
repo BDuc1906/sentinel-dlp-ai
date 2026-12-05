@@ -1,7 +1,8 @@
-"""TitleBar: Thanh tiêu đề trên cùng hiển thị trạng thái hệ thống, heartbeat và nút điều khiển v2.1."""
-from PySide6.QtCore import Qt, Signal
+"""TitleBar: Thanh tiêu đề trên cùng hiển thị trạng thái hệ thống, heartbeat và nút điều khiển v2.2."""
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
+from app.theme.icons import get_icon
 from app.theme.palette import (
     ACCENT,
     BG_SIDEBAR,
@@ -37,7 +38,7 @@ class TitleBar(QFrame):
         layout.addStretch()
 
         # 2. Heartbeat Indicator
-        self.lbl_heartbeat = QLabel("⏱️ Heartbeat: Đang kết nối...")
+        self.lbl_heartbeat = QLabel("Heartbeat: Đang kết nối...")
         self.lbl_heartbeat.setStyleSheet(f"font-size: 11px; color: {TEXT_MUTED}; margin-right: 6px;")
         layout.addWidget(self.lbl_heartbeat)
 
@@ -56,6 +57,8 @@ class TitleBar(QFrame):
 
         # 4. Action Buttons
         self.btn_toggle_agent = QPushButton("Khởi động Agent")
+        self.btn_toggle_agent.setIcon(get_icon("play", color="#FFFFFF", size=14))
+        self.btn_toggle_agent.setIconSize(QSize(14, 14))
         self.btn_toggle_agent.setCursor(Qt.PointingHandCursor)
         self.btn_toggle_agent.setStyleSheet(f"""
             QPushButton {{
@@ -74,7 +77,9 @@ class TitleBar(QFrame):
         self.btn_toggle_agent.clicked.connect(self.toggle_agent_requested.emit)
         layout.addWidget(self.btn_toggle_agent)
 
-        self.btn_refresh = QPushButton("🔄")
+        self.btn_refresh = QPushButton()
+        self.btn_refresh.setIcon(get_icon("refresh-cw", color=TEXT_SECONDARY, size=16))
+        self.btn_refresh.setIconSize(QSize(16, 16))
         self.btn_refresh.setToolTip("Làm mới dữ liệu")
         self.btn_refresh.setCursor(Qt.PointingHandCursor)
         self.btn_refresh.setFixedSize(32, 32)
@@ -83,12 +88,10 @@ class TitleBar(QFrame):
                 background-color: #172337;
                 border: 1px solid {BORDER};
                 border-radius: 6px;
-                color: {TEXT_SECONDARY};
-                font-size: 14px;
             }}
             QPushButton:hover {{
                 background-color: #1E2D43;
-                color: {TEXT_PRIMARY};
+                border-color: {ACCENT};
             }}
         """)
         self.btn_refresh.clicked.connect(self.refresh_requested.emit)
@@ -99,12 +102,13 @@ class TitleBar(QFrame):
 
     def update_agent_status(self, is_alive: bool, state: str = "stopped", heartbeat_text: str = ""):
         if heartbeat_text:
-            self.lbl_heartbeat.setText(f"⏱️ Heartbeat: {heartbeat_text}")
+            self.lbl_heartbeat.setText(f"Heartbeat: {heartbeat_text}")
 
         if is_alive:
             self.badge_agent.set_badge("AGENT: RUNNING", "safe")
             self.badge_protection.set_badge("BẢO VỆ: HOẠT ĐỘNG", "safe")
             self.btn_toggle_agent.setText("Dừng Agent")
+            self.btn_toggle_agent.setIcon(get_icon("pause", color="#F87171", size=14))
             self.btn_toggle_agent.setStyleSheet("""
                 QPushButton {
                     background-color: #7F1D1D;
@@ -121,9 +125,10 @@ class TitleBar(QFrame):
                 }
             """)
         else:
-            self.badge_agent.set_badge(f"AGENT: {state.upper()}", "danger")
-            self.badge_protection.set_badge("BẢO VỆ: TẠM DỪNG", "danger")
+            self.badge_agent.set_badge("AGENT: STOPPED", "danger")
+            self.badge_protection.set_badge("BẢO VỆ: TẮT", "danger")
             self.btn_toggle_agent.setText("Khởi động Agent")
+            self.btn_toggle_agent.setIcon(get_icon("play", color="#FFFFFF", size=14))
             self.btn_toggle_agent.setStyleSheet(f"""
                 QPushButton {{
                     background-color: {PRIMARY};
@@ -139,8 +144,9 @@ class TitleBar(QFrame):
                 }}
             """)
 
-    def update_ollama_status(self, is_available: bool, model_name: str = "qwen3.5:4b"):
-        if is_available:
-            self.badge_ollama.set_badge(f"OLLAMA: SẴN SÀNG", "info")
+    def update_ollama_status(self, available: bool, model_name: str = ""):
+        if available:
+            short_model = model_name.split(":")[0] if model_name else "ONLINE"
+            self.badge_ollama.set_badge(f"AI: {short_model.upper()}", "safe")
         else:
-            self.badge_ollama.set_badge("OLLAMA: OFFLINE", "neutral")
+            self.badge_ollama.set_badge("AI: OFFLINE", "neutral")

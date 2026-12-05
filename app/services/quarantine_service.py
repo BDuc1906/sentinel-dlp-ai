@@ -36,17 +36,17 @@ class QuarantineService:
         for item in files:
             size_bytes = item.get("size", 0)
             item["size_mb"] = round(size_bytes / (1024 * 1024), 3) if size_bytes else 0.0
-            ts = item.get("ts", 0)
+            ts = item.get("ts") or item.get("time", 0)
             item["formatted_time"] = (
                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts)) if ts else "Không rõ"
             )
         return files
 
-    def quarantine(self, src_path: str) -> Tuple[bool, str]:
+    def quarantine(self, src_path: str, reason: str = "", alert_id: Optional[int] = None) -> Tuple[bool, str]:
         """Di chuyển tệp vào kho cách ly."""
         if not self.quarantine_dir:
             return False, "Chưa cấu hình thư mục cách ly"
-        return quarantine_file(src_path, str(self.quarantine_dir))
+        return quarantine_file(src_path, str(self.quarantine_dir), reason=reason, alert_id=alert_id)
 
     def restore(self, quarantined_path: str) -> str:
         """Khôi phục tệp từ kho cách ly về vị trí ban đầu."""

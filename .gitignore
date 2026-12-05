@@ -6,6 +6,9 @@ data/quarantine/
 data/sandbox/
 build/
 dist/
+dist_installer/
+data/backups/
+data/updates/
 *.bak
 
 *.zip

@@ -9,4 +9,4 @@ sys.path.insert(0, str(ROOT))
 from app.main import run_desktop
 
 if __name__ == "__main__":
-    sys.exit(run_desktop())
+    sys.exit(run_desktop(sys.argv))

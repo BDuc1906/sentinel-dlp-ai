@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import joblib
 import numpy as np
 
+from shared.paths import get_ueba_paths
+
 from .ueba_collector import BehaviorCollector, generate_bootstrap_baseline
 from .ueba_features import FEATURE_NAMES, FEATURE_VERSION, FeatureExtractor
 from .ueba_training import UEBATrainer
@@ -30,7 +32,8 @@ class UEBAEngine:
         self.window_sec = window_seconds
         self.extractor = FeatureExtractor(window_seconds=window_seconds)
 
-        self.model_path = Path(model_path) if model_path else Path("data/ueba_model.joblib")
+        default_model, default_meta = get_ueba_paths()
+        self.model_path = Path(model_path) if model_path else default_model
         self.metadata_path = Path(metadata_path) if metadata_path else self.model_path.with_name("model_metadata.json")
 
         self.model = None
@@ -79,20 +82,15 @@ class UEBAEngine:
         else:
             raise RuntimeError(f"Không thể khởi tạo mô hình UEBA: {msg}")
 
-    def evaluate_event(self, ev: Dict[str, Any]) -> Tuple[int, bool, List[str]]:
-        """Đánh giá mức độ bất thường của sự kiện dựa trên mô hình phân bố hành vi đã học.
-        
-        Returns:
-            (score: 0-100, is_anomalous: bool, factors: list[str])
-        """
+    def evaluate_event_detailed(self, ev: Dict[str, Any]) -> Dict[str, Any]:
+        """Đánh giá chi tiết hành vi theo mô hình UEBA, trả về điểm, dải phân vị và đóng góp đặc trưng."""
         ts = float(ev.get("ts", datetime.datetime.now().timestamp()))
         x = self.extractor.extract_vector(ts, cur_ev=ev)
 
         # 1. Dự báo raw decision score từ Isolation Forest
-        # decision_function: giá trị càng âm thì càng bất thường so với phân bố nền
         raw_score = float(self.model.decision_function([x])[0])
 
-        # 2. Hiệu chuẩn điểm bất thường theo phân vị thực tế của tập Baseline (Empirical Calibration)
+        # 2. Hiệu chuẩn điểm bất thường theo phân vị thực tế của tập Baseline
         p50 = self.calibration.get("p50", 0.12)
         p05 = self.calibration.get("p05", 0.02)
         p01 = self.calibration.get("p01", -0.05)
@@ -100,29 +98,25 @@ class UEBAEngine:
         p_max = self.calibration.get("max", 0.25)
 
         if raw_score >= p50:
-            # Rất bình thường: Điểm rủi ro từ 0 đến 25
             span = max(0.01, p_max - p50)
             norm_score = int(25.0 * max(0.0, (p_max - raw_score) / span))
+            band = ">=p50 (Bình thường)"
         elif raw_score >= p05:
-            # Biến động nhẹ: Điểm rủi ro từ 25 đến 55
             span = max(0.01, p50 - p05)
             norm_score = int(25.0 + 30.0 * ((p50 - raw_score) / span))
+            band = "p05..p50 (Biến động nhẹ)"
         elif raw_score >= p01:
-            # Bất thường rõ rệt (dưới 5% baseline): Điểm rủi ro từ 55 đến 80
             span = max(0.01, p05 - p01)
             norm_score = int(55.0 + 25.0 * ((p05 - raw_score) / span))
+            band = "p01..p05 (Bất thường <5%)"
         else:
-            # Bất thường cực đoan (dưới 1% baseline): Điểm rủi ro từ 80 đến 100
             span = max(0.01, p01 - p_min)
             norm_score = int(80.0 + 20.0 * min(1.0, (p01 - raw_score) / span))
+            band = "<p01 (Cực đoan <1%)"
 
         norm_score = int(np.clip(norm_score, 0, 100))
         is_anomalous = norm_score >= 60
 
-        # 3. Guardrail bảo vệ tránh báo động giả:
-        # UEBA là mô hình học chuỗi hành vi và biến động tần suất (Velocity & Pattern).
-        # Thao tác đơn lẻ trên 1-2 tệp thông thường (không phải USB, không có entropy mã hóa)
-        # do Rule Engine (R01, R04) phụ trách, không cấu thành bất thường chuỗi hành vi.
         file_rate = x[4]
         unique_exts = x[10]
         sens_count = x[11]
@@ -137,7 +131,6 @@ class UEBAEngine:
             norm_score = min(norm_score, 35)
             is_anomalous = False
 
-        # Tăng cường nhận diện khi phát hiện mẫu đe dọa chuỗi nghiêm trọng (Expert Anomaly Amplification)
         if high_ent >= 5 and avg_ent >= 7.2:
             norm_score = max(norm_score, 75)
             is_anomalous = True
@@ -145,10 +138,34 @@ class UEBAEngine:
             norm_score = max(norm_score, 80)
             is_anomalous = True
 
-        # 4. Trích xuất các yếu tố giải thích rủi ro có thể kiểm chứng
         factors = FeatureExtractor.explain_features(x)
+        feature_snapshot = {
+            "is_off_hours": bool(x[3] >= 0.5),
+            "file_rate_60s": int(x[4]),
+            "unique_exts": int(x[10]),
+            "sensitive_files_60s": int(x[11]),
+            "avg_entropy": round(float(x[15]), 2),
+            "high_entropy_count": int(x[16]),
+            "usb_write_count": int(x[18]),
+            "usb_sensitive_count": int(x[19]),
+        }
+        return {
+            "score": norm_score,
+            "is_anomalous": is_anomalous,
+            "factors": factors,
+            "raw_decision_score": round(raw_score, 4),
+            "percentile_band": band,
+            "feature_snapshot": feature_snapshot,
+        }
 
-        return norm_score, is_anomalous, factors
+    def evaluate_event(self, ev: Dict[str, Any]) -> Tuple[int, bool, List[str]]:
+        """Đánh giá mức độ bất thường của sự kiện dựa trên mô hình phân bố hành vi đã học.
+
+        Returns:
+            (score: 0-100, is_anomalous: bool, factors: list[str])
+        """
+        res = self.evaluate_event_detailed(ev)
+        return res["score"], res["is_anomalous"], res["factors"]
 
     def fit_from_events(self, events: List[Dict[str, Any]]) -> Tuple[bool, str]:
         """Huấn luyện lại mô hình từ dữ liệu hành vi thực tế của người dùng đã ghi nhận trong SQLite."""

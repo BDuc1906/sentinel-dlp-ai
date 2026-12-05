@@ -54,32 +54,67 @@ class FeatureExtractor:
         # Lưu các sự kiện trong cửa sổ: (ts, kind, path, ext, sens, ent, is_usb)
         self.window = deque()
         self.usb_attached = False
+        self._usb_inserted_ts: float | None = None
+        self._max_seen_ts: float = 0.0
 
     def push_event(self, ev: Dict[str, Any]) -> None:
-        """Đẩy một sự kiện từ cảm biến vào cửa sổ trượt."""
-        ts = ev.get("ts", datetime.datetime.now().timestamp())
+        """Đẩy một sự kiện từ cảm biến vào cửa sổ trượt (hỗ trợ giữ thứ tự nếu đến muộn)."""
+        try:
+            ts = float(ev.get("ts") if ev.get("ts") is not None else datetime.datetime.now().timestamp())
+        except (TypeError, ValueError):
+            ts = datetime.datetime.now().timestamp()
+        if ts > self._max_seen_ts:
+            self._max_seen_ts = ts
+
         kind = ev.get("kind", "")
+        if kind in ("usb_removed", "usb_unplugged", "usb_ejected"):
+            # Cập nhật trạng thái tháo USB: tắt usb_attached & loại bỏ dấu vết usb_inserted trước đó
+            self.usb_attached = False
+            self._usb_inserted_ts = None
+            self.window = deque(e for e in self.window if e[1] != "usb_inserted")
+            return
+
         path = ev.get("dest_path") or ev.get("path") or ""
         ext = os.path.splitext(path)[1].lower() if path else ""
         sens = float(ev.get("sensitivity", 0) or 0)
         ent = float(ev.get("entropy", 4.0) or 4.0)
 
-        is_usb = kind.startswith("usb_") or ev.get("is_usb", False)
+        is_usb = kind in ("usb_inserted", "usb_write") or bool(ev.get("is_usb", False))
         if kind == "usb_inserted":
             self.usb_attached = True
+            self._usb_inserted_ts = ts
 
-        self.window.append((ts, kind, path, ext, sens, ent, is_usb))
+        entry = (ts, kind, path, ext, sens, ent, is_usb)
+        if not self.window or ts >= self.window[-1][0]:
+            self.window.append(entry)
+        else:
+            # Sự kiện đến muộn (out-of-order): chèn đúng thứ tự timestamp
+            items = list(self.window)
+            items.append(entry)
+            items.sort(key=lambda x: x[0])
+            self.window = deque(items)
 
     def prune_old(self, current_ts: float) -> None:
-        """Loại bỏ các sự kiện đã vượt quá độ dài cửa sổ trượt (mặc định 60s)."""
-        while self.window and (current_ts - self.window[0][0]) > self.window_sec:
+        """Loại bỏ các sự kiện đã vượt quá độ dài cửa sổ trượt (mặc định 60s) và tự hết hạn trạng thái USB."""
+        ref_ts = max(float(current_ts), self._max_seen_ts)
+        while self.window and (ref_ts - self.window[0][0]) > self.window_sec:
             self.window.popleft()
+        if self.usb_attached:
+            usb_expired = self._usb_inserted_ts is None or (ref_ts - self._usb_inserted_ts) > self.window_sec
+            has_recent_usb = any(e[6] for e in self.window)
+            if usb_expired and not has_recent_usb:
+                self.usb_attached = False
+                self._usb_inserted_ts = None
 
     def extract_vector(self, current_ts: float, cur_ev: Dict[str, Any] = None) -> np.ndarray:
         """Trích xuất vector 20 đặc trưng số học tại thời điểm current_ts."""
+        try:
+            ts_val = float(current_ts)
+        except (TypeError, ValueError):
+            ts_val = datetime.datetime.now().timestamp()
         if cur_ev:
             self.push_event(cur_ev)
-        self.prune_old(current_ts)
+        self.prune_old(ts_val)
 
         # 1. Nhóm A: Thời gian
         dt = datetime.datetime.fromtimestamp(current_ts)

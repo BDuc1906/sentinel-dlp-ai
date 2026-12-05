@@ -18,12 +18,14 @@ class AlertRepository:
         severity: str,
         explanation: str,
         llm_used: bool | int,
+        event_id: Optional[int] = None,
     ) -> int:
         cur = self.connection.execute(
-            "INSERT INTO alerts(ts,rule,score,severity,title,path,process,pid,pii,details,"
-            "explanation,llm_used,suggested_action) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO alerts(ts,event_id,rule,score,severity,title,path,process,pid,pii,details,"
+            "explanation,llm_used,suggested_action) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 a.get("ts", time.time()),
+                event_id if event_id is not None else a.get("event_id"),
                 a["rule"],
                 a["score"],
                 severity,

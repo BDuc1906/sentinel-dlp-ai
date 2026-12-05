@@ -159,3 +159,17 @@ class MetricCard(QFrame):
 
         if subtext and self.lbl_subtext:
             self.lbl_subtext.setText(subtext)
+
+    def set_subtitle(self, text: str) -> None:
+        if self.lbl_subtext is not None:
+            self.lbl_subtext.setText(text)
+
+    def set_accent_color(self, accent_color: str) -> None:
+        self.setStyleSheet(f"""
+            QFrame#Card {{
+                background-color: {BG_SURFACE};
+                border: 1px solid {BORDER};
+                border-left: 4px solid {accent_color};
+                border-radius: 8px;
+            }}
+        """)

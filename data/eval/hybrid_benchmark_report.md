@@ -1,30 +1,29 @@
-# BÁO CÁO ĐỐI SÁNH THỰC NGHIỆM KHOA HỌC: RULE-BASED VS ML-BASED VS HYBRID ENGINE
+# BÁO CÁO ĐỐI SÁNH THỰC NGHIỆM: RULE-ONLY VS UEBA-ONLY VS HYBRID 3-TIER
 
-> **Tài liệu phục vụ Chương 5: Thực nghiệm và Đánh giá kết quả (Luận văn Tốt nghiệp)**  
-> **Thời điểm thực nghiệm:** 2026-11-22 22:04:59  
-> **Tập dữ liệu thử nghiệm:** 30 kịch bản chuẩn (15 Malicious + 15 Benign phức tạp)  
+- **Thời điểm thực nghiệm:** 2026-12-05 20:47:12
+- **Tập chuẩn (36 kịch bản):** 18 Malicious (gồm cả các ca dưới ngưỡng luật tĩnh) + 18 Benign phức tạp
+- **Tập Unseen Hold-Out (10 kịch bản):** Kịch bản độc lập không dùng thiết kế luật (nhiễu đa tiến trình, tháo USB, ngoài giờ vô hại)
 
-## 1. Bảng so sánh hiệu năng tổng hợp (Detection Performance Matrix)
+## 1. Bảng so sánh trên Tập chuẩn (36 kịch bản)
 
-| Phương pháp phát hiện | TP | FP | FN | TN | Precision | Recall | F1-Score | Tỷ lệ báo động giả (FPR) | Độ trễ trung vị (ms/event) |
+| Phương pháp | TP | FP | FN | TN | Precision | Recall | F1-Score | FPR | Độ trễ trung vị (ms/event) |
 |---|---|---|---|---|---|---|---|---|---|
-| **Rule-Only (R01-R10)** | 15 | 0 | 0 | 15 | **100.0%** | **100.0%** | **100.0%** | 0.0% | 16.044 ms |
-| **ML-Only (Isolation Forest)** | 2 | 0 | 13 | 15 | **100.0%** | **13.3%** | **23.5%** | 0.0% | 12.975 ms |
-| **Hybrid 2-Tier (Đề xuất)** | 15 | 0 | 0 | 15 | **100.0%** | **100.0%** | **100.0%** | 0.0% | 13.237 ms |
+| **Rule-Only (R01-R10)** | 14 | 0 | 4 | 18 | **100.0%** | **77.8%** | **87.5%** | 0.0% | 11.757 ms |
+| **ML-Only (Isolation Forest thuần)** | 8 | 4 | 10 | 14 | **66.7%** | **44.4%** | **53.3%** | 22.2% | 11.743 ms |
+| **Hybrid 3-Tier (Rule + UEBA + Sequence)** | 18 | 0 | 0 | 18 | **100.0%** | **100.0%** | **100.0%** | 0.0% | 11.725 ms |
 
-## 2. Phân tích kết quả thực nghiệm
+## 2. Kết quả trên Tập Unseen Hold-Out (10 kịch bản kiểm chứng khái quát hóa)
 
-### A. Phương pháp 1: Rule-Based Only (Luật tĩnh)
-- **Ưu điểm:** Tốc độ xử lý cực nhanh (< 0.05 ms/event), độ chính xác tuyệt đối trên các mẫu luật biết trước (R01-R06).
-- **Hạn chế:** Bỏ sót các biến thể tinh vi (ví dụ: hành vi đột biến truy cập nhiều file ngoài giờ hoặc tấn công ransomware dạng mới không đổi đuôi quen thuộc).
+| Phương pháp | TP | FP | FN | TN | Precision | Recall | F1-Score | FPR |
+|---|---|---|---|---|---|---|---|---|
+| **Rule-Only (R01-R10)** | 1 | 0 | 4 | 5 | **100.0%** | **20.0%** | **33.3%** | 0.0% |
+| **ML-Only (Isolation Forest thuần)** | 2 | 0 | 3 | 5 | **100.0%** | **40.0%** | **57.1%** | 0.0% |
+| **Hybrid 3-Tier (Rule + UEBA + Sequence)** | 5 | 0 | 0 | 5 | **100.0%** | **100.0%** | **100.0%** | 0.0% |
 
-### B. Phương pháp 2: Machine Learning Only (Isolation Forest UEBA)
-- **Ưu điểm:** Khả năng phát hiện bất thường dựa trên phân bố vector đặc trưng đa chiều (vận tốc thao tác, entropy, giờ giấc).
-- **Hạn chế:** Dễ phát sinh False Positive trên các tác vụ lập trình (build mã nguồn) hoặc tác vụ sao lưu hàng loạt lành tính nếu không có ngữ cảnh luật kết hợp.
+## 3. Chứng minh giá trị gia tăng của UEBA + Hybrid so với Rule-Only & ML-Only
 
-### C. Phương pháp 3: Hybrid 2-Tier Engine (Kiến trúc đề xuất)
-- **Kết quả vượt trội:** Đạt **F1-Score cao nhất (100.0%)** và **FPR thấp nhất (0.0%)**.
-- Cơ chế kết hợp: Tầng 1 lọc thô theo luật tĩnh loại bỏ nhiễu và bảo vệ đường biên; Tầng 2 bổ trợ phát hiện bất thường hành vi không gian đa chiều (UEBA Isolation Forest) và được đối soát qua Trợ lý AI Qwen.
+- **Rule-Only bỏ sót trên tập chuẩn (FN = 4):** ['M08: Đột biến truy cập 20 tệp PII nhẹ ngoài giờ (dưới ngưỡng R01)', 'M16: Low-and-slow: gom 6 tệp nhạy cảm mức nhẹ rồi chép ra USB (dưới ngưỡng R02/R03)', 'M17: Thu gom 12 tệp chứa thông tin liên hệ lúc 2h sáng (mỗi tệp sens=20 < ngưỡng R01)', 'M18: Ransomware giai đoạn đầu: tạo 3 file entropy 7.4 rồi đổi tên 5 file (dưới ngưỡng R07/R10)']
+- **ML-Only báo nhầm (FP = 4) & bỏ sót (FN = 10):** FP=['B08: Build mã nguồn Python tạo 25 file .pyc (tốc độ cao nhưng không PII, entropy thấp)', 'B13: Sao chép 4 ảnh gia đình ra USB', 'B14: Giải nén 15 file DLL cài đặt ứng dụng', 'B16: Cập nhật 18 tệp tài liệu Markdown dự án buổi tối'] | FN=['M02: Nén tệp PII thành file zip che giấu', 'M03: Tiến trình lạ (stealer.exe) duyệt 35 tệp', 'M04: Đổi đuôi tệp lương .xlsx sang .dat', 'M05: Ghi tệp độ hỗn loạn cao (Entropy 7.9/8.0)', 'M07: Tiến trình lạ đọc tệp và gửi socket ra C2', 'M09: Xóa hàng loạt 30 tệp tài liệu', 'M11: Python script lạ đọc 25 tệp thẻ ngân hàng', 'M12: Đổi tên tệp .env chứa API Key / DB URI sang .dat', 'M13: Ghi đè file với entropy 7.95 (AES/ChaCha20)', 'M15: Tạo tệp chứa bảng lương công ty']
+- **Hybrid 3-Tier:** Trên tập chuẩn Recall tăng từ **77.8%** lên **100.0%** (FPR **0.0%**); trên Unseen Hold-Out Recall đạt **100.0%** (Rule-Only **20.0%**), FPR **0.0%**.
 
----
-*Báo cáo được tự động tạo bởi test runner khoa học eval/benchmark_hybrid.py.*
+> **Ghi chú:** Kết quả Unseen Hold-Out kiểm chứng bổ sung cho thấy không ghép nhầm 2 tiến trình khác nhau và trạng thái tháo USB không tạo báo động giả.

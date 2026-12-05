@@ -53,8 +53,10 @@ class ActionConfirmDialog(QDialog):
         b_layout = QHBoxLayout(banner)
         b_layout.setContentsMargins(8, 4, 8, 4)
         
-        lbl_icon = QLabel("⚠️")
-        lbl_icon.setStyleSheet("font-size: 24px;")
+        lbl_icon = QLabel()
+        from app.theme.icons import get_pixmap
+        lbl_icon.setPixmap(get_pixmap("alert-triangle", color="#F87171", size=24))
+        lbl_icon.setFixedSize(24, 24)
         b_layout.addWidget(lbl_icon)
 
         title_box = QVBoxLayout()

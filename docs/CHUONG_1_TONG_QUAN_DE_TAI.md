@@ -22,13 +22,13 @@ Xuất phát từ thực tiễn trên, đề tài: **"Xây dựng AI Agent cục
 
 Đề tài tập trung giải quyết các mục tiêu khoa học và thực tiễn sau:
 1. **Xây dựng động cơ phát hiện dữ liệu nhạy cảm đa định dạng (PII & Secret Detector):**
-   - Hỗ trợ nhận diện dữ liệu chuẩn Việt Nam: CCCD 12 số (kèm kiểm tra đầu mã tỉnh và năm sinh), CMND 9 số, Mã số thuế doanh nghiệp, Số thẻ thanh toán quốc tế (thuật toán Luhn), Số tài khoản ngân hàng, Số điện thoại, Email.
-   - Nhận diện các loại dữ liệu nhạy cảm cao trong môi trường CNTT và doanh nghiệp: API Key (OpenAI, GitHub, AWS, Google, Slack), Chuỗi kết nối Database URI (PostgreSQL, MongoDB, MySQL, Redis), Bảng lương doanh nghiệp (Payroll).
-   - Quét xuyên định dạng: Văn bản thuần (`.txt`, `.csv`, `.md`, `.json`, `.sql`, `.env`, `.key`), tài liệu văn phòng (`.docx`, `.xlsx`, `.pdf`), tệp nén (`.zip`) và trích xuất chữ từ ảnh chụp qua **Windows Runtime Native OCR** không cần phụ thuộc Tesseract bên ngoài.
-2. **Thiết kế kiến trúc động cơ kết hợp 2 tầng (Hybrid 2-Tier Risk Engine):**
-   - *Tầng 1 (Rule-based Layer):* Lọc thô theo ma trận luật trạng thái R01–R10 (độ trễ < 0.1ms/event), xử lý tốc độ cao các hành vi rõ ràng (sao chép USB, nén tệp PII, đổi đuôi che giấu, entropy mã hóa cao).
-   - *Tầng 2 (UEBA & AI Brain Layer):* Áp dụng học máy không giám sát **Isolation Forest** trích xuất vector đặc trưng 6 chiều theo cửa sổ trượt 60 giây để phát hiện bất thường thói quen (R11).
-   - Kết hợp mô hình ngôn ngữ lớn cục bộ **Qwen 3.5 4B (qua Ollama)** với vòng lặp **Agent OODA Loop (Observe – Orient – Decide – Act)** và cơ chế **Tool Calling** để giải thích sự cố và tư vấn an ninh có căn cứ xác thực.
+   - Hỗ trợ nhận diện 12 nhóm dữ liệu chuẩn Việt Nam & bí mật kỹ thuật: CCCD 12 số (kèm kiểm tra đầu mã tỉnh và năm sinh), CMND 9 số, Mã số thuế doanh nghiệp, Số thẻ thanh toán quốc tế (thuật toán Luhn), Số tài khoản ngân hàng, Số điện thoại, Email, Địa chỉ cư trú Việt Nam (có lọc ngữ cảnh), Bảng lương doanh nghiệp, API Key / Token (OpenAI, GitHub, GitLab, AWS, Google, Slack, Stripe, JWT, Bearer), Database URI và Khóa bí mật (Private Key/Password).
+   - Quét xuyên định dạng: Văn bản thuần (`.txt`, `.csv`, `.tsv`, `.md`, `.json`, `.sql`, `.env`, `.key`), tài liệu văn phòng (`.docx`, `.xlsx`, `.pdf`), tệp nén (`.zip`), trích xuất chữ từ ảnh chụp qua **Windows Runtime Native OCR**, đồng thời xử lý minh bạch tệp quá lớn, tệp mã hóa mật khẩu, tệp hỏng hoặc định dạng không hỗ trợ qua `ExtractionResult`.
+2. **Thiết kế kiến trúc động cơ kết hợp 3 tầng & AI Agent Harness:**
+   - *Tầng 1 (Deterministic Rule Engine R01–R11):* Lọc nhanh các hành vi rõ ràng theo quy tắc xác định và ngưỡng (tạo tệp PII, sao chép USB, nén tài liệu nhạy cảm, đổi đuôi che giấu, entropy mã hóa cao, đọc-ghi mạng bất thường).
+   - *Tầng 2 (UEBA Isolation Forest):* Trích xuất vector đặc trưng 20 chiều (Sin/Cos chu kỳ thời gian, vận tốc cửa sổ trượt 60s, entropy, USB) kèm hiệu chuẩn bách phân vị $p_{50}, p_{05}, p_{01}$.
+   - *Tầng 3 (Hybrid Fusion & Sequence Correlator):* Tổng hợp tín hiệu giữa các sự kiện liên tiếp trong cửa sổ 300s (`SequenceCorrelator`: staging -> USB, process -> file -> network, ransomware encrypt-rename, low-and-slow exfil), phân loại 4 mức rủi ro (`low`, `medium`, `high`, `critical`) kèm lý do giải thích và độ tin cậy (`confidence`).
+   - Kết hợp mô hình ngôn ngữ lớn cục bộ **Qwen 3.5 4B (qua Ollama Streaming)** được bảo vệ bởi **AI Agent Harness 8 thành phần** (kiểm tra đầu vào chống Prompt Injection, quản lý ngữ cảnh cô lập `<untrusted_evidence>`, allowlist 8 công cụ, Safety Guard, Output Validator và Audit Logger).
 3. **Hiện thực hóa giao diện Desktop chuẩn EDR/DLP Doanh nghiệp:**
    - Xây dựng ứng dụng Desktop native bằng **PySide6** với chủ đề Dark Enterprise Cybersecurity (`#0B1220`, `#172337`, `#3B82F6`, `#22D3EE`).
    - Tích hợp 9 phân hệ chức năng: Dashboard tổng quan, Quét bảo vệ dữ liệu, Giám sát sự kiện thời gian thực, Ma trận luật rủi ro, Trợ lý AI Qwen, Trung tâm phê duyệt sự cố (Human-in-the-Loop), Vùng cách ly an toàn (Quarantine Vault), Báo cáo kiểm toán và Cài đặt hệ thống.
@@ -60,16 +60,16 @@ Xuất phát từ thực tiễn trên, đề tài: **"Xây dựng AI Agent cục
    - Nghiên cứu cơ sở pháp lý về quyền riêng tư và dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP.
 2. **Phương pháp thực nghiệm và kỹ thuật phần mềm:**
    - Áp dụng mô hình phát triển phần mềm lặp (Iterative Agile) theo kế hoạch 16 tuần.
-   - Thiết lập môi trường kiểm thử tự động với 44 unit & integration test cases.
-   - Xây dựng tập dữ liệu mô phỏng 30 kịch bản đối chứng (15 kịch bản tấn công/rủi ro cao và 15 kịch bản hành vi lành tính phức tạp) để đo lường các chỉ số khoa học: Precision, Recall, F1-Score, False Positive Rate (FPR) và Độ trễ (Latency).
+   - Thiết lập môi trường kiểm thử tự động đa lớp (`tests/`) kèm kiểm tra `ResourceWarning` và toàn vẹn SQLite WAL Schema v3.
+   - Xây dựng 4 bộ đánh giá định lượng độc lập trong `eval/` & `ai/evaluation/`: corpus tệp thực đa định dạng (`evaluate_pii_independent.py`), đối sánh Rule-only vs UEBA-only vs Hybrid (`benchmark_hybrid.py`), AI Harness Safety & Privacy (`ai/evaluation/evaluator.py`), đo tài nguyên/độ trễ/soak (`benchmark_system.py`, `validate_mvp.py`, `soak_test_windows.py`).
 
 ---
 
 ## 1.5. Đóng góp của đề tài
 
 1. **Đóng góp về mặt học thuật và kiến trúc:**
-   - Đề xuất thành công mô hình phòng thủ 2 tầng **Hybrid 2-Tier Architecture**, giải quyết triệt để bài toán thắt nút cổ chai (Bottleneck) về độ trễ và hiện tượng ảo giác (Hallucination) của LLM khi giám sát điểm cuối.
-   - Hiện thực hóa thành công vòng lặp **Agent Tool Calling OODA Loop** hoàn toàn offline trên máy tính cá nhân bằng mô hình Qwen, chứng minh tính khả thi của Edge AI/Local Agent trong an ninh mạng.
+   - Đề xuất và kiểm chứng thành công mô hình phòng thủ 3 tầng **Hybrid 3-Tier Architecture + Sequence Correlator**, cải thiện Recall phát hiện hành vi rò rỉ tinh vi mà luật tĩnh bỏ sót đồng thời giữ False Positive Rate ở mức thấp.
+   - Hiện thực hóa thành công kiến trúc **AI Agent Harness 8 lớp** kết hợp Ollama NDJSON Streaming hoàn toàn offline trên máy tính cá nhân, đảm bảo AI chỉ đọc và đề xuất (`pending` HITL), tuyệt đối không tự ý thực thi hành động phá hoại.
 2. **Đóng góp về mặt ứng dụng thực tiễn:**
    - Cung cấp một phần mềm hoàn chỉnh, giao diện native mượt mà, sẵn sàng triển khai trên máy tính cá nhân hoặc máy trạm văn phòng mà không đòi hỏi hạ tầng máy chủ đắt tiền.
    - Đảm bảo cơ chế can thiệp an toàn có sự tham gia của con người (**Human-in-the-Loop**), triệt tiêu hoàn toàn rủi ro cách ly nhầm file công việc quan trọng của người dùng.
